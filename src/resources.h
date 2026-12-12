@@ -1,0 +1,4 @@
+#define IDD_LICENSE 101
+#define IDC_NOTICES 102
+#define IDR_LICENSE 103
+#define IDR_DESKNOTE 104

@@ -59,6 +59,8 @@ Windows 10 / 11 x64 的独立桌面清单。双击 `DesktopTodoBoard.exe` 启动
 
 ## 实现与许可
 
+DesktopTodoBoard 沿用 MIT 许可。右键面板或托盘图标，选择「开源许可…」可离线查看 LightSticker 和 DeskNote 的来源、版权声明与完整许可。两份许可均嵌入 EXE。
+
 - 基于 [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) 改造，保留 MIT 许可，见 [LICENSE](LICENSE)。将多便签窗口改为单清单，并重写绘制、输入、排序和持久化。
 - 桌面归属与置底逻辑参考 [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp)，见 [LICENSE-DeskNote](LICENSE-DeskNote)。用 Progman 作为窗口所有者，限制 Z 顺序。Explorer 重建时尝试重新挂接。第三方桌面外壳或拒绝最小化的窗口可能遮挡面板。
 - C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。仅挂接桌面失败时重试，长列表拖动时临时启用滚动计时器。

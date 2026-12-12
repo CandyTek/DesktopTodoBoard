@@ -1,6 +1,7 @@
 // Adapted from LightSticker (LICENSE). Desktop ownership follows DeskNote
 // (LICENSE-DeskNote). Keep the panel above the wallpaper and below apps.
 #include "panel.h"
+#include "resources.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -414,6 +415,40 @@ void act(Hit hit) {
     }
 }
 
+std::wstring licenseText(int id) {
+    auto resource = FindResourceW(app.instance, MAKEINTRESOURCEW(id), RT_RCDATA);
+    auto data = LockResource(LoadResource(app.instance, resource));
+    int bytes = int(SizeofResource(app.instance, resource));
+    if (!data || !bytes)
+        return L"许可资源读取失败";
+    std::wstring text(bytes, 0);
+    text.resize(MultiByteToWideChar(CP_UTF8, 0, static_cast<const char *>(data), bytes, text.data(), bytes));
+    std::wstring result;
+    for (auto ch : text) {
+        if (ch == L'\n') result += L"\r\n";
+        else if (ch != L'\r') result += ch;
+    }
+    return result;
+}
+
+INT_PTR CALLBACK LicenseProc(HWND dialog, UINT msg, WPARAM wp, LPARAM) {
+    if (msg == WM_INITDIALOG) {
+        auto notices = L"DesktopTodoBoard\r\nhttps://github.com/CandyTek/DesktopTodoBoard\r\n\r\n"
+                       L"基于 LightSticker 修改\r\nhttps://github.com/JasperZhang320/LightSticker\r\n\r\n" +
+                       licenseText(IDR_LICENSE) +
+                       L"\r\n\r\n桌面置底逻辑参考 DeskNote\r\nhttps://github.com/yophon/desknote\r\n\r\n" +
+                       licenseText(IDR_DESKNOTE);
+        SetDlgItemTextW(dialog, IDC_NOTICES, notices.c_str());
+        SetFocus(GetDlgItem(dialog, IDOK));
+        return FALSE;
+    }
+    if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) {
+        EndDialog(dialog, LOWORD(wp));
+        return TRUE;
+    }
+    return FALSE;
+}
+
 void menu(int i) {
     if (app.edit && !finishEdit(true))
         return;
@@ -431,6 +466,7 @@ void menu(int i) {
         Compact,
         Reset,
         Folder,
+        Licenses,
         Reload,
         Exit,
         Light,
@@ -473,6 +509,7 @@ void menu(int i) {
     divider();
     item(Reload, L"重新载入\tF5");
     item(Folder, L"打开数据目录");
+    item(Licenses, L"开源许可…");
     item(Toggle, IsWindowVisible(app.window) ? L"隐藏面板" : L"显示面板");
     item(Exit, L"退出");
     POINT pt{};
@@ -540,6 +577,9 @@ void menu(int i) {
         loadSettings(true);
         ShowWindow(app.window, SW_SHOWNOACTIVATE);
         break;
+    case Licenses:
+        DialogBoxW(app.instance, MAKEINTRESOURCEW(IDD_LICENSE), app.window, LicenseProc);
+        return;
     case Folder:
         ShellExecuteW(nullptr, L"open", app.ini.parent_path().c_str(), nullptr, nullptr, SW_SHOW);
         return;
