@@ -79,7 +79,14 @@ Hit Panel::hit(int x, int y) const {
 }
 
 namespace {
-constexpr ARGB mint = 0xff77e6c3, ink = 0xfffafbff, muted = 0xffb5bfc9, dim = 0x929faab5;
+ARGB tint(DWORD rgb, BYTE alpha = 255) {
+    return (DWORD(alpha) << 24) | rgb;
+}
+ARGB checkColor(DWORD rgb) {
+    COLORREF color = Theme::colorRef(rgb);
+    int brightness = 299 * GetRValue(color) + 587 * GetGValue(color) + 114 * GetBValue(color);
+    return brightness >= 145000 ? 0xff153831 : 0xffffffff;
+}
 struct Canvas {
     Graphics g;
     FontFamily face{L"Microsoft YaHei UI"};
@@ -171,34 +178,57 @@ struct Canvas {
 };
 } // namespace
 
+void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs) {
+    const Theme &theme = prefs.theme;
+    const float scale = GetDpiForWindow(item.hwndItem) / 96.f;
+    int w = item.rcItem.right - item.rcItem.left, h = item.rcItem.bottom - item.rcItem.top;
+    Bitmap surface(w, h, PixelFormat32bppPARGB);
+    {
+        Canvas c(surface, scale);
+        float width = w / scale, height = h / scale;
+        LinearGradientBrush wallpaper(PointF(0, 0), PointF(width, height), Color(0xff60748e), Color(0xffd7e5ee));
+        c.g.FillRectangle(&wallpaper, 0.f, 0.f, width, height);
+        c.box(0, 0, width, height, 10, tint(theme.background, BYTE(theme.opacity)));
+        float cy = height / 2;
+        c.box(18, cy - 12, 24, 24, 7, tint(theme.accent));
+        c.check(30, cy, 1, checkColor(theme.accent));
+        c.text(prefs.tr(label::list), 56, cy, width - 65, float(theme.font), tint(theme.foreground), true);
+    }
+    Graphics(item.hDC).DrawImage(&surface, item.rcItem.left, item.rcItem.top, w, h);
+}
+
 void Panel::paint(void *pixels, int w, int h, float scale) const {
     Bitmap surface(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(pixels));
     Canvas c(surface, scale);
     const float W = float(width), H = float(height()), foot = float(bottom());
-    c.box(0, 0, W - 1, H - 1, 18, Color(BYTE(opacity), 12, 16, 24).GetValue());
-    c.box(1, 1, W - 3, H - 3, 17, 0x36ffffff, 1);
+    const auto ink = tint(theme.foreground), accent = tint(theme.accent);
+    const auto muted = tint(theme.foreground, 190), dim = tint(theme.foreground, 90);
+    const auto check = checkColor(theme.accent);
+    const int font = theme.font;
+    c.box(0, 0, W - 1, H - 1, 18, tint(theme.background, BYTE(theme.opacity)));
+    c.box(1, 1, W - 3, H - 3, 17, tint(theme.foreground, 0x36), 1);
     if (!compact) {
-        c.box(22, 18, 26, 26, 8, mint);
-        c.check(35, 31, 1.12f, 0xff153d39);
-        c.text(L"待办清单", 61, 31, 145, 21, ink, true);
+        c.box(22, 18, 26, 26, 8, accent);
+        c.check(35, 31, 1.12f, check);
+        c.text(tr(label::list), 61, 31, 145, 21, ink, true);
         int done = int(std::count_if(board.tasks.begin(), board.tasks.end(), [](auto &t) { return t.done; }));
         int total = int(board.tasks.size());
         std::wstring counter = std::to_wstring(done) + L" / " + std::to_wstring(total);
         c.text(counter, W - 155, 31, 85, 15, muted, true, StringAlignmentFar);
         if (W >= 490 && total) {
-            c.box(W - 235, 29, 96, 4, 2, 0x32ffffff);
+            c.box(W - 235, 29, 96, 4, 2, tint(theme.foreground, 0x32));
             if (done)
-                c.box(W - 235, 29, std::max(4.f, 96.f * done / total), 4, 2, mint);
+                c.box(W - 235, 29, std::max(4.f, 96.f * done / total), 4, 2, accent);
         }
         if (hot.action == Action::more)
-            c.box(W - 52, 14, 36, 34, 9, 0x24ffffff);
+            c.box(W - 52, 14, 36, 34, 9, tint(theme.foreground, 0x24));
         c.icon(Action::more, W - 34, 31, ink);
-        c.line(22, 57, W - 22, 57, 0x29ffffff, 1);
+        c.line(22, 57, W - 22, 57, tint(theme.foreground, 0x29), 1);
     }
     if (!count()) {
-        c.text(board.tasks.empty() ? L"还没有待办" : L"待办已全部完成", 0, top() + 41.f, W, 20, ink, true,
+        c.text(tr(board.tasks.empty() ? label::empty : label::allDone), 0, top() + 41.f, W, 20, ink, true,
                StringAlignmentCenter);
-        c.text(L"点击这里添加一项", 0, top() + 76.f, W, 15, mint, false, StringAlignmentCenter);
+        c.text(tr(label::addHint), 0, top() + 76.f, W, 15, accent, false, StringAlignmentCenter);
     }
     for (int i = rowAt(first); i < count() && offsets[i] < first + shown(); ++i) {
         const auto &t = board.tasks[rows[i]];
@@ -208,14 +238,14 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
         bool active = hot.index == i || selected == i;
         if (active)
             c.box(11, cy - line() / 2.f + 1, W - 22, (end-start)*line() - 2.f, 9,
-                  selected == i ? 0x2477e6c3 : 0x19ffffff);
+                  selected == i ? tint(theme.accent, 0x24) : tint(theme.foreground, 0x19));
         float r = std::clamp(font * .41f, 8.f, 13.f);
         bool over = hot == Hit{Action::check, i};
         if (t.done) {
-            c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? mint : 0xa57dd6bd);
-            c.check(35, cy, r / 11, 0xff153831);
+            c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? accent : tint(theme.accent, 185));
+            c.check(35, cy, r / 11, check);
         } else
-            c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? mint : 0xdfedf3f8, 2.1f);
+            c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? accent : tint(theme.foreground, 220), 2.1f);
         size_t pos = 0;
         for (int n = offsets[i]; n < end; ++n) {
             auto stop = t.text.find(L'\n', pos);
@@ -223,7 +253,7 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
                 auto part = t.text.substr(pos, stop - pos);
                 if (!part.empty() && part.back() == L'\r') part.pop_back();
                 c.text(part, 62, cy + (n-start)*line(), W - (active && n==start ? 83 + 33 * buttons() : 88),
-                       float(font), t.done ? 0x90c9d1db : ink, true);
+                       float(font), t.done ? tint(theme.foreground, 124) : ink, true);
             }
             pos = stop + 1;
         }
@@ -235,39 +265,39 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
                 float x = W - 31 - 33.f * k;
                 bool hover = hot == Hit{a, i};
                 if (hover)
-                    c.box(x - 15, cy - 15, 30, 30, 7, 0x25ffffff);
-                c.icon(a, x, cy, hover ? (a == Action::remove ? 0xffff8c8c : mint) : muted);
+                    c.box(x - 15, cy - 15, 30, 30, 7, tint(theme.foreground, 0x25));
+                c.icon(a, x, cy, hover ? (a == Action::remove ? 0xffff8c8c : accent) : muted);
             }
         }
         if (target == i && i != dragging && sameGroup(dragging, i)) {
             float y = cy - line()/2.f + (i > dragging ? (end-start)*line() : 0);
-            c.line(20, y, W - 20, y, mint);
+            c.line(20, y, W - 20, y, accent);
         }
     }
     if (shown() < lines()) {
         float span = float(shown() * line()), bar = std::max(16.f, span * shown() / lines());
-        c.box(W - 7, top() + (span - bar) * first / (lines() - shown()), 3, bar, 1.5f, 0x68ffffff);
+        c.box(W - 7, top() + (span - bar) * first / (lines() - shown()), 3, bar, 1.5f, tint(theme.foreground, 0x68));
     }
-    c.line(22, foot, W - 22, foot, 0x29ffffff, 1);
+    c.line(22, foot, W - 22, foot, tint(theme.foreground, 0x29), 1);
     float y = foot + 30;
     if (hot.action == Action::add)
-        c.box(13, y - 19, 141, 38, 10, 0x2177e6c3);
-    c.line(27, y, 43, y, mint, 2.5f);
-    c.line(35, y - 8, 35, y + 8, mint, 2.5f);
-    c.text(L"添加待办", 58, y, 98, 17, mint, true);
+        c.box(13, y - 19, 141, 38, 10, tint(theme.accent, 0x21));
+    c.line(27, y, 43, y, accent, 2.5f);
+    c.line(35, y - 8, 35, y + 8, accent, 2.5f);
+    c.text(tr(label::add), 58, y, 98, 17, accent, true);
     if (W > 485) {
-        c.box(145, y - 11, 62, 22, 5, 0x49ffffff, 1);
+        c.box(145, y - 11, 62, 22, 5, tint(theme.foreground, 0x49), 1);
         c.text(L"Ctrl + N", 145, y, 62, 13, muted, false, StringAlignmentCenter);
     }
-    ARGB fc = hideDone || hot.action == Action::filter ? mint : muted;
+    ARGB fc = hideDone || hot.action == Action::filter ? accent : muted;
     c.icon(Action::filter, W - 169, y, fc);
     if (hideDone)
-        c.line(W - 177, y + 8, W - 161, y - 8, mint);
-    c.text(hideDone ? L"显示已完成" : L"隐藏已完成", W - 150, y, 90, 15, fc);
-    c.line(W - 61, y - 8, W - 61, y + 8, 0x42ffffff, 1);
+        c.line(W - 177, y + 8, W - 161, y - 8, accent);
+    c.text(tr(hideDone ? label::show : label::hide), W - 150, y, 90, 15, fc);
+    c.line(W - 61, y - 8, W - 61, y + 8, tint(theme.foreground, 0x42), 1);
     c.icon(Action::restore, W - 35, y,
-           board.trash.empty() ? dim : (hot.action == Action::restore ? mint : muted));
+           board.trash.empty() ? dim : (hot.action == Action::restore ? accent : muted));
     if (!locked)
         for (float d : {8.f, 13.f})
-            c.line(W - 10 - d, H - 10, W - 10, H - 10 - d, 0x55ffffff, 1.3f);
+            c.line(W - 10 - d, H - 10, W - 10, H - 10 - d, tint(theme.foreground, 0x55), 1.3f);
 }

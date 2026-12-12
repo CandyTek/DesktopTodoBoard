@@ -1,0 +1,210 @@
+#include "dialogs.h"
+#include "panel.h"
+#include "resources.h"
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <string>
+
+namespace {
+constexpr wchar_t website[] = L"https://github.com/CandyTek/DesktopTodoBoard";
+
+std::wstring licenseText(int id, const Preferences &prefs) {
+    auto resource = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
+    auto data = LockResource(LoadResource(nullptr, resource));
+    int bytes = int(SizeofResource(nullptr, resource));
+    if (!data || !bytes)
+        return prefs.tr(label::licenseError);
+    std::wstring text(bytes, 0);
+    text.resize(MultiByteToWideChar(CP_UTF8, 0, static_cast<const char *>(data), bytes, text.data(), bytes));
+    std::wstring result;
+    for (auto ch : text) {
+        if (ch == L'\n') result += L"\r\n";
+        else if (ch != L'\r') result += ch;
+    }
+    return result;
+}
+
+INT_PTR CALLBACK LicenseProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        const auto &prefs = *reinterpret_cast<const Preferences *>(lp);
+        SetWindowTextW(dialog, prefs.tr(label::licenses));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::close));
+        auto notices = std::wstring(L"DesktopTodoBoard\r\n") + website + L"\r\n\r\n" +
+                       prefs.tr(label::lightSticker) + L"\r\nhttps://github.com/JasperZhang320/LightSticker\r\n\r\n" +
+                       licenseText(IDR_LICENSE, prefs) + L"\r\n\r\n" + prefs.tr(label::deskNote) +
+                       L"\r\nhttps://github.com/yophon/desknote\r\n\r\n" + licenseText(IDR_DESKNOTE, prefs);
+        SetDlgItemTextW(dialog, IDC_NOTICES, notices.c_str());
+        SetFocus(GetDlgItem(dialog, IDOK));
+        return FALSE;
+    }
+    if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) {
+        EndDialog(dialog, LOWORD(wp));
+        return TRUE;
+    }
+    return FALSE;
+}
+
+INT_PTR CALLBACK AboutProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lp);
+        const auto &prefs = *reinterpret_cast<const Preferences *>(lp);
+        SetWindowTextW(dialog, prefs.tr(label::about));
+        SetDlgItemTextW(dialog, IDC_DESCRIPTION, prefs.tr(label::description));
+        SetDlgItemTextW(dialog, IDC_WEBSITE, prefs.tr(label::website));
+        SetDlgItemTextW(dialog, IDC_LICENSES, prefs.tr(label::licenses));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::close));
+        SetFocus(GetDlgItem(dialog, IDOK));
+        return FALSE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    const auto &prefs = *reinterpret_cast<const Preferences *>(GetWindowLongPtrW(dialog, DWLP_USER));
+    switch (LOWORD(wp)) {
+    case IDC_WEBSITE: openWebsite(dialog, prefs); break;
+    case IDC_LICENSES: showLicenses(dialog, prefs); break;
+    case IDOK:
+    case IDCANCEL: EndDialog(dialog, LOWORD(wp)); break;
+    default: return FALSE;
+    }
+    return TRUE;
+}
+
+struct ThemeDialog {
+    Preferences &prefs;
+    void (*preview)();
+    COLORREF custom[16]{};
+
+    DWORD &color(int id) {
+        if (id == IDC_BACKGROUND) return prefs.theme.background;
+        if (id == IDC_FOREGROUND) return prefs.theme.foreground;
+        return prefs.theme.accent;
+    }
+
+    void refresh(HWND dialog, bool slidersOnly = false) {
+        InvalidateRect(GetDlgItem(dialog, IDC_SAMPLE), nullptr, FALSE);
+        const Theme &t = prefs.theme;
+        int transparency = MulDiv(255 - t.opacity, 100, 255);
+        auto percent = std::to_wstring(transparency) + L"%";
+        SetDlgItemTextW(dialog, IDC_OPACITY_VALUE, percent.c_str());
+        SetDlgItemInt(dialog, IDC_FONT_VALUE, t.font, FALSE);
+        if (slidersOnly) return;
+        SendDlgItemMessageW(dialog, IDC_OPACITY, TBM_SETPOS, TRUE, transparency);
+        SendDlgItemMessageW(dialog, IDC_FONT_SIZE, TBM_SETPOS, TRUE, t.font);
+        for (int id : {IDC_BACKGROUND, IDC_FOREGROUND, IDC_ACCENT}) {
+            wchar_t hex[8];
+            swprintf_s(hex, L"#%06lX", color(id));
+            SetDlgItemTextW(dialog, id, hex);
+            InvalidateRect(GetDlgItem(dialog, id), nullptr, TRUE);
+        }
+    }
+};
+
+void drawSwatch(const DRAWITEMSTRUCT &item, DWORD color) {
+    HDC dc = item.hDC;
+    RECT r = item.rcItem;
+    int saved = SaveDC(dc);
+    FillRect(dc, &r, GetSysColorBrush((item.itemState & ODS_SELECTED) ? COLOR_3DLIGHT : COLOR_WINDOW));
+    FrameRect(dc, &r, GetSysColorBrush((item.itemState & ODS_FOCUS) ? COLOR_HIGHLIGHT : COLOR_3DSHADOW));
+    int inset = (r.bottom - r.top) / 5;
+    InflateRect(&r, -inset, -inset);
+    RECT swatch = r;
+    swatch.right = r.left + (r.right - r.left) / 3;
+    SetDCBrushColor(dc, Theme::colorRef(color));
+    FillRect(dc, &swatch, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    FrameRect(dc, &swatch, GetSysColorBrush(COLOR_3DSHADOW));
+    r.left = swatch.right;
+    wchar_t hex[8]{};
+    GetWindowTextW(item.hwndItem, hex, int(std::size(hex)));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+    DrawTextW(dc, hex, -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+    if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT)) DrawFocusRect(dc, &r);
+    RestoreDC(dc, saved);
+}
+
+INT_PTR CALLBACK ThemeProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lp);
+        auto &state = *reinterpret_cast<ThemeDialog *>(lp);
+        const auto &prefs = state.prefs;
+        SetWindowTextW(dialog, prefs.tr(label::theme));
+        SetDlgItemTextW(dialog, IDC_BACKGROUND_LABEL, prefs.tr(label::background));
+        SetDlgItemTextW(dialog, IDC_FOREGROUND_LABEL, prefs.tr(label::foreground));
+        SetDlgItemTextW(dialog, IDC_ACCENT_LABEL, prefs.tr(label::accent));
+        SetDlgItemTextW(dialog, IDC_OPACITY_LABEL, prefs.tr(label::transparency));
+        SetDlgItemTextW(dialog, IDC_FONT_LABEL, prefs.tr(label::font));
+        SetDlgItemTextW(dialog, IDC_DEFAULTS, prefs.tr(label::defaults));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::ok));
+        SetDlgItemTextW(dialog, IDCANCEL, prefs.tr(label::cancel));
+        SendDlgItemMessageW(dialog, IDC_OPACITY, TBM_SETRANGE, FALSE, MAKELONG(0, 100));
+        SendDlgItemMessageW(dialog, IDC_FONT_SIZE, TBM_SETRANGE, FALSE, MAKELONG(Theme::minFont, Theme::maxFont));
+        state.refresh(dialog);
+        return TRUE;
+    }
+    auto state = reinterpret_cast<ThemeDialog *>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (!state) return FALSE;
+    auto &theme = state->prefs.theme;
+    if (msg == WM_DRAWITEM && wp == IDC_SAMPLE) {
+        drawThemeSample(*reinterpret_cast<DRAWITEMSTRUCT *>(lp), state->prefs);
+        return TRUE;
+    }
+    if (msg == WM_DRAWITEM && wp >= IDC_BACKGROUND && wp <= IDC_ACCENT) {
+        drawSwatch(*reinterpret_cast<DRAWITEMSTRUCT *>(lp), state->color(int(wp)));
+        return TRUE;
+    }
+    if (msg == WM_HSCROLL) {
+        HWND slider = reinterpret_cast<HWND>(lp);
+        int pos = int(SendMessageW(slider, TBM_GETPOS, 0, 0));
+        if (slider == GetDlgItem(dialog, IDC_OPACITY))
+            theme.opacity = pos == 100 ? 1 : MulDiv(100 - pos, 255, 100);
+        else if (slider == GetDlgItem(dialog, IDC_FONT_SIZE))
+            theme.font = pos;
+        else return FALSE;
+    } else if (msg == WM_COMMAND) {
+        int id = LOWORD(wp);
+        if (id == IDOK || id == IDCANCEL) {
+            EndDialog(dialog, id);
+            return TRUE;
+        }
+        if (id == IDC_DEFAULTS) {
+            theme = Theme{};
+        } else if (id >= IDC_BACKGROUND && id <= IDC_ACCENT) {
+            DWORD &color = state->color(id);
+            CHOOSECOLORW picker{};
+            picker.lStructSize = sizeof(picker);
+            picker.hwndOwner = dialog;
+            picker.rgbResult = Theme::colorRef(color);
+            picker.lpCustColors = state->custom;
+            picker.Flags = CC_FULLOPEN | CC_RGBINIT;
+            if (!ChooseColorW(&picker)) return TRUE;
+            color = Theme::colorRef(picker.rgbResult);
+        } else return FALSE;
+    } else return FALSE;
+    state->refresh(dialog, msg == WM_HSCROLL);
+    state->preview();
+    return TRUE;
+}
+} // namespace
+
+void showLicenses(HWND owner, const Preferences &prefs) {
+    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_LICENSE), owner, LicenseProc,
+                    reinterpret_cast<LPARAM>(&prefs));
+}
+
+void showAbout(HWND owner, const Preferences &prefs) {
+    DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_ABOUT), owner, AboutProc,
+                    reinterpret_cast<LPARAM>(&prefs));
+}
+
+void openWebsite(HWND owner, const Preferences &prefs) {
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(owner, L"open", website, nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
+        auto message = std::wstring(prefs.tr(label::webError)) + L"\n" + website;
+        MessageBoxW(owner, message.c_str(), prefs.tr(label::title), MB_ICONWARNING);
+    }
+}
+
+bool editTheme(HWND owner, Preferences &prefs, void (*preview)()) {
+    ThemeDialog state{prefs, preview};
+    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_THEME), owner, ThemeProc,
+                           reinterpret_cast<LPARAM>(&state)) == IDOK;
+}

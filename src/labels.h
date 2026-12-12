@@ -1,0 +1,95 @@
+#pragma once
+#include <windows.h>
+
+enum class Language { system, simplified, traditional, english };
+
+inline Language systemLanguage(LANGID id) {
+    if (PRIMARYLANGID(id) != LANG_CHINESE)
+        return Language::english;
+    switch (SUBLANGID(id)) {
+    case SUBLANG_CHINESE_TRADITIONAL:
+    case SUBLANG_CHINESE_HONGKONG:
+    case SUBLANG_CHINESE_MACAU:
+        return Language::traditional;
+    default:
+        return Language::simplified;
+    }
+}
+
+namespace label {
+struct Text {
+    LPCWSTR simplified, traditional, english;
+    LPCWSTR get(Language language) const {
+        if (language == Language::system)
+            language = systemLanguage(GetUserDefaultUILanguage());
+        if (language == Language::traditional) return traditional;
+        if (language == Language::english) return english;
+        return simplified;
+    }
+};
+
+inline constexpr Text title{L"桌面待办", L"桌面待辦", L"DesktopTodoBoard"};
+inline constexpr Text tip{L"桌面待办 · 右键打开菜单", L"桌面待辦 · 按右鍵開啟選單", L"DesktopTodoBoard · Right-click for menu"};
+inline constexpr Text list{L"待办清单", L"待辦清單", L"To-do list"};
+inline constexpr Text empty{L"还没有待办", L"還沒有待辦", L"No tasks yet"};
+inline constexpr Text allDone{L"待办已全部完成", L"待辦已全部完成", L"All tasks completed"};
+inline constexpr Text addHint{L"点击这里添加一项", L"按這裡新增一項", L"Click here to add a task"};
+inline constexpr Text add{L"添加待办", L"新增待辦", L"Add task"};
+inline constexpr Text hide{L"隐藏已完成", L"隱藏已完成", L"Hide done"};
+inline constexpr Text show{L"显示已完成", L"顯示已完成", L"Show done"};
+inline constexpr Text editTitle{L"编辑待办", L"編輯待辦", L"Edit task"};
+inline constexpr Text editHint{L"输入待办，按回车保存", L"輸入待辦，按 Enter 儲存", L"Enter a task and press Enter to save"};
+inline constexpr Text confirm{L"确认删除", L"確認刪除", L"Confirm deletion"};
+inline constexpr Text prompt{L"确定将这条待办移到回收站吗？", L"確定要將這項待辦移到資源回收筒嗎？", L"Move this task to the trash?"};
+inline constexpr Text edit{L"编辑\tF2", L"編輯\tF2", L"Edit\tF2"};
+inline constexpr Text remove{L"移到回收站\tDel", L"移到資源回收筒\tDel", L"Move to trash\tDel"};
+inline constexpr Text restore{L"恢复上次删除\tCtrl+Z", L"復原上次刪除\tCtrl+Z", L"Undo deletion\tCtrl+Z"};
+inline constexpr Text options{L"待办设置", L"待辦設定", L"Task settings"};
+inline constexpr Text arrows{L"显示上下箭头", L"顯示上下箭頭", L"Show up and down arrows"};
+inline constexpr Text editButton{L"显示编辑按钮", L"顯示編輯按鈕", L"Show edit button"};
+inline constexpr Text raise{L"已完成项排在顶部", L"已完成項目置頂", L"Show completed tasks first"};
+inline constexpr Text confirmDelete{L"删除前二次确认", L"刪除前再次確認", L"Confirm before deleting"};
+inline constexpr Text compact{L"精简模式", L"精簡模式", L"Compact mode"};
+inline constexpr Text lock{L"锁定位置和大小", L"鎖定位置和大小", L"Lock position and size"};
+inline constexpr Text reset{L"恢复默认布局", L"還原預設版面配置", L"Reset layout"};
+inline constexpr Text reload{L"重新载入\tF5", L"重新載入\tF5", L"Reload\tF5"};
+inline constexpr Text folder{L"打开数据目录", L"開啟資料夾", L"Open data folder"};
+inline constexpr Text hidePanel{L"隐藏面板", L"隱藏面板", L"Hide panel"};
+inline constexpr Text showPanel{L"显示面板", L"顯示面板", L"Show panel"};
+inline constexpr Text exitApp{L"退出", L"結束", L"Exit"};
+inline constexpr Text startup{L"开机自启动", L"開機自動啟動", L"Start with Windows"};
+inline constexpr Text language{L"语言 / Language", L"語言 / Language", L"Language / 语言"};
+inline constexpr Text system{L"跟随系统", L"跟隨系統", L"Use system language"};
+inline constexpr Text theme{L"主题设置", L"主題設定", L"Theme settings"};
+inline constexpr Text background{L"背景颜色", L"背景顏色", L"Background color"};
+inline constexpr Text foreground{L"字体颜色", L"字型顏色", L"Text color"};
+inline constexpr Text accent{L"主题色", L"主題色", L"Accent color"};
+inline constexpr Text transparency{L"背景透明度", L"背景透明度", L"Transparency"};
+inline constexpr Text font{L"文字大小", L"文字大小", L"Text size"};
+inline constexpr Text defaults{L"恢复默认主题", L"還原預設主題", L"Reset theme"};
+inline constexpr Text ok{L"确定", L"確定", L"OK"};
+inline constexpr Text cancel{L"取消", L"取消", L"Cancel"};
+inline constexpr Text close{L"关闭", L"關閉", L"Close"};
+inline constexpr Text about{L"关于", L"關於", L"About"};
+inline constexpr Text description{L"桌面待办清单 · 适用于 Windows 10 和 11", L"桌面待辦清單 · 適用於 Windows 10 和 11", L"A desktop to-do list for Windows 10 and 11"};
+inline constexpr Text website{L"前往官网 (GitHub)", L"前往官網 (GitHub)", L"Project website (GitHub)"};
+inline constexpr Text licenses{L"开源许可", L"開放原始碼授權", L"Open-source licenses"};
+inline constexpr Text lightSticker{L"基于 LightSticker 修改", L"以 LightSticker 為基礎修改", L"Based on LightSticker"};
+inline constexpr Text deskNote{L"桌面置底逻辑参考 DeskNote", L"桌面置底邏輯參考 DeskNote", L"Desktop positioning adapted from DeskNote"};
+inline constexpr Text licenseError{L"许可资源读取失败", L"無法讀取授權資源", L"Could not read the license resource."};
+inline constexpr Text startupError{L"无法更改开机自启动。请检查权限和程序路径长度。", L"無法變更開機自動啟動。請檢查權限和程式路徑長度。", L"Could not change the startup setting. Check permissions and path length."};
+inline constexpr Text webError{L"无法打开浏览器。请访问", L"無法開啟瀏覽器。請前往", L"Could not open the browser. Visit"};
+inline constexpr Text settingsError{L"无法保存设置。请检查 settings.ini 的写入权限。", L"無法儲存設定。請檢查 settings.ini 的寫入權限。", L"Could not save settings. Check write access to settings.ini."};
+inline constexpr Text saveError{
+    L"无法保存。请检查磁盘权限或文件是否被外部修改。\n若文件已更改，请先复制输入内容，取消编辑后按 F5 重新载入。",
+    L"無法儲存。請檢查磁碟權限或檔案是否已被修改。\n若檔案已變更，請先複製輸入內容，取消編輯後按 F5 重新載入。",
+    L"Could not save. Check disk permissions and external changes.\nIf the file changed, copy your input, cancel editing and press F5 to reload."};
+inline constexpr Text reloadError{
+    L"读取失败。请检查 board.md 的编码和清单格式，当前列表已保留。",
+    L"讀取失敗。請檢查 board.md 的編碼和清單格式，目前清單已保留。",
+    L"Could not reload. Check the encoding and format of board.md. The current list was kept."};
+inline constexpr Text openError{
+    L"无法打开待办数据。请检查目录权限、board.md 格式或旧文件编码。\n没有覆盖原始文件。",
+    L"無法開啟待辦資料。請檢查資料夾權限、board.md 格式或舊檔案編碼。\n未覆寫原始檔案。",
+    L"Could not open tasks. Check folder permissions, board.md format or legacy file encoding.\nThe original files were left intact."};
+} // namespace label

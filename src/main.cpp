@@ -1,7 +1,7 @@
 // Adapted from LightSticker (LICENSE). Desktop ownership follows DeskNote
 // (LICENSE-DeskNote). Keep the panel above the wallpaper and below apps.
 #include "panel.h"
-#include "resources.h"
+#include "dialogs.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -17,17 +17,15 @@
 
 namespace {
 constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
-constexpr wchar_t kTitle[] = L"桌面待办";
 constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3;
 const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
 struct Application {
     Panel panel;
     Store store;
-    fs::path ini;
+    fs::path ini, customData;
     HWND window{}, editor{}, edit{};
     HFONT font{};
-    HBRUSH editBrush{};
     HINSTANCE instance{};
     int editing = -1, maxRows = 24, dpi = 96, wheel = 0;
     POINT pos{}, anchor{}, start{};
@@ -47,7 +45,7 @@ void tray(DWORD op) {
     n.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON;
     n.uCallbackMessage = kTray;
     n.hIcon = LoadIconW(app.instance, MAKEINTRESOURCEW(1));
-    wcscpy_s(n.szTip, L"桌面待办 · 右键打开菜单");
+    wcscpy_s(n.szTip, p.tr(label::tip));
     Shell_NotifyIconW(op, &n);
 }
 
@@ -70,8 +68,8 @@ void saveSettings() {
     put(L"Y", app.pos.y);
     put(L"Width", p.width);
     put(L"Rows", app.maxRows);
-    put(L"Font", p.font);
-    put(L"Opacity", p.opacity);
+    if (!p.savePreferences(app.ini))
+        MessageBoxW(app.window, p.tr(label::settingsError), p.tr(label::title), MB_ICONWARNING);
     put(L"Locked", p.locked);
     put(L"Compact", p.compact);
     put(L"HideDone", p.hideDone);
@@ -98,8 +96,6 @@ void loadSettings(bool reset = false) {
     };
     const RECT area = workArea({0, 0});
     p.width = std::clamp(get(L"Width", 1000), 360, 3000);
-    p.font = std::clamp(get(L"Font", 26), 14, 36);
-    p.opacity = std::clamp(get(L"Opacity", 190), 70, 255);
     p.locked = get(L"Locked", 0) != 0;
     p.compact = get(L"Compact", 0) != 0;
     p.hideDone = get(L"HideDone", 0) != 0;
@@ -161,9 +157,8 @@ bool commit(Board next, int select) {
         app.store.save(next);
     } catch (const std::exception &) {
         MessageBoxW(app.editor ? app.editor : app.window,
-                    L"无法保存。请检查磁盘权限或文件是否被外部修改。\n若文件已更改，请先复制输入内容，取消编"
-                    L"辑后按 F5 重新载入。",
-                    kTitle, MB_OK | MB_ICONWARNING);
+                    p.tr(label::saveError),
+                    p.tr(label::title), MB_OK | MB_ICONWARNING);
         return false;
     }
     p.board = std::move(next);
@@ -185,7 +180,7 @@ void reload() {
         p.sync();
         layout();
     } catch (const std::exception &) {
-        MessageBoxW(app.window, L"读取失败。请检查 board.md 的编码和清单格式，当前列表已保留。", kTitle,
+        MessageBoxW(app.window, p.tr(label::reloadError), p.tr(label::title),
                     MB_ICONWARNING);
     }
 }
@@ -251,7 +246,7 @@ void fitEditor() {
     int h = app.px((app.editing < 0 ? 49 : p.line()) + (std::clamp(lines, 1, 8) - 1) * p.line());
     int w = app.px(p.width - 78);
     int inset = std::max(0, (app.px(app.editing < 0 ? 49 : p.line()) -
-                             app.px(std::min(p.font, 28)) * 4 / 3) / 2);
+                             app.px(p.theme.font) * 4 / 3) / 2);
     int y = app.pos.y + app.px(app.editing < 0 ? p.bottom()+6 : p.rowY(app.editing));
     MONITORINFO info{};
     info.cbSize = sizeof(info);
@@ -272,18 +267,20 @@ LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         HDC dc = BeginPaint(hwnd, &ps);
         RECT rect{};
         GetClientRect(hwnd, &rect);
-        FillRect(dc, &rect, app.editBrush);
+        SetDCBrushColor(dc, Theme::colorRef(p.theme.background));
+        FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         rect.top = rect.bottom - app.px(2);
-        SetDCBrushColor(dc, RGB(119, 230, 195));
+        SetDCBrushColor(dc, Theme::colorRef(p.theme.accent));
         FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         EndPaint(hwnd, &ps);
         return 0;
     }
     if (msg == WM_CTLCOLOREDIT) {
         auto dc = reinterpret_cast<HDC>(wp);
-        SetBkColor(dc, RGB(33, 45, 54));
-        SetTextColor(dc, RGB(250, 252, 255));
-        return reinterpret_cast<LRESULT>(app.editBrush);
+        SetBkColor(dc, Theme::colorRef(p.theme.background));
+        SetDCBrushColor(dc, Theme::colorRef(p.theme.background));
+        SetTextColor(dc, Theme::colorRef(p.theme.foreground));
+        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     if (msg == WM_CLOSE) {
         finishEdit(true);
@@ -306,8 +303,8 @@ void beginEdit(int index) {
     app.editing = index;
     int y = index < 0 ? p.bottom() + 6 : p.rowY(index);
     int h = app.px(index < 0 ? 49 : p.line()), w = app.px(p.width - 78);
-    int size = app.px(std::min(p.font, 28));
-    app.editor = CreateWindowExW(WS_EX_TOOLWINDOW, L"DesktopTodoBoard.Input", L"编辑待办",
+    int size = app.px(p.theme.font);
+    app.editor = CreateWindowExW(WS_EX_TOOLWINDOW, L"DesktopTodoBoard.Input", p.tr(label::editTitle),
                                  WS_POPUP | WS_CLIPCHILDREN, app.pos.x + app.px(55), app.pos.y + app.px(y), w,
                                  h, app.window, nullptr, app.instance, nullptr);
     if (!app.editor)
@@ -327,7 +324,7 @@ void beginEdit(int index) {
     wcscpy_s(lf.lfFaceName, L"Microsoft YaHei UI");
     app.font = CreateFontIndirectW(&lf);
     SendMessageW(app.edit, WM_SETFONT, reinterpret_cast<WPARAM>(app.font), TRUE);
-    SendMessageW(app.edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"输入待办，按回车保存"));
+    SendMessageW(app.edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(p.tr(label::editHint)));
     SendMessageW(app.edit, EM_SETLIMITTEXT, 8192, 0);
     SendMessageW(app.edit, EM_SETSEL, 0, -1);
     SetWindowSubclass(app.edit, EditProc, 1, 0);
@@ -377,8 +374,8 @@ void act(Hit hit) {
             if (p.confirmDelete) {
                 auto name = b.tasks[task].text;
                 if (name.size() > 120) name = name.substr(0, 120) + L"…";
-                auto prompt = L"确定将这条待办移到回收站吗？\n\n" + name;
-                if (MessageBoxW(app.window, prompt.c_str(), L"确认删除",
+                auto prompt = std::wstring(p.tr(label::prompt)) + L"\n\n" + name;
+                if (MessageBoxW(app.window, prompt.c_str(), p.tr(label::confirm),
                                 MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
                     break;
             }
@@ -415,103 +412,66 @@ void act(Hit hit) {
     }
 }
 
-std::wstring licenseText(int id) {
-    auto resource = FindResourceW(app.instance, MAKEINTRESOURCEW(id), RT_RCDATA);
-    auto data = LockResource(LoadResource(app.instance, resource));
-    int bytes = int(SizeofResource(app.instance, resource));
-    if (!data || !bytes)
-        return L"许可资源读取失败";
-    std::wstring text(bytes, 0);
-    text.resize(MultiByteToWideChar(CP_UTF8, 0, static_cast<const char *>(data), bytes, text.data(), bytes));
-    std::wstring result;
-    for (auto ch : text) {
-        if (ch == L'\n') result += L"\r\n";
-        else if (ch != L'\r') result += ch;
-    }
-    return result;
-}
-
-INT_PTR CALLBACK LicenseProc(HWND dialog, UINT msg, WPARAM wp, LPARAM) {
-    if (msg == WM_INITDIALOG) {
-        auto notices = L"DesktopTodoBoard\r\nhttps://github.com/CandyTek/DesktopTodoBoard\r\n\r\n"
-                       L"基于 LightSticker 修改\r\nhttps://github.com/JasperZhang320/LightSticker\r\n\r\n" +
-                       licenseText(IDR_LICENSE) +
-                       L"\r\n\r\n桌面置底逻辑参考 DeskNote\r\nhttps://github.com/yophon/desknote\r\n\r\n" +
-                       licenseText(IDR_DESKNOTE);
-        SetDlgItemTextW(dialog, IDC_NOTICES, notices.c_str());
-        SetFocus(GetDlgItem(dialog, IDOK));
-        return FALSE;
-    }
-    if (msg == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) {
-        EndDialog(dialog, LOWORD(wp));
-        return TRUE;
-    }
-    return FALSE;
+void applyLanguage() {
+    SetWindowTextW(app.window, p.tr(label::title));
+    tray(NIM_MODIFY);
+    redraw();
 }
 
 void menu(int i) {
     if (app.edit && !finishEdit(true))
         return;
     enum Command {
-        Add = 1,
-        Edit,
-        Remove,
-        Restore,
-        Filter,
-        Raise,
-        Arrows,
-        EditButton,
-        ConfirmDelete,
-        Lock,
-        Compact,
-        Reset,
-        Folder,
-        Licenses,
-        Reload,
-        Exit,
-        Light,
-        Medium,
-        Dark,
-        Smaller,
-        Larger,
-        Toggle
+        Add = 1, Edit, Remove, Restore, Filter, Raise, Arrows, EditButton, ConfirmDelete,
+        Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance,
+        About, Website, System, Simplified, Traditional, English
     };
     HMENU m = CreatePopupMenu();
-    auto item = [&](Command cmd, LPCWSTR label, bool checked = false, bool enabled = true) {
-        AppendMenuW(m, MF_STRING | (checked ? MF_CHECKED : 0) | (enabled ? 0 : MF_GRAYED), cmd, label);
+    auto item = [&](Command cmd, const label::Text &text, bool checked = false, bool enabled = true) {
+        AppendMenuW(m, MF_STRING | (checked ? MF_CHECKED : 0) | (enabled ? 0 : MF_GRAYED), cmd, p.tr(text));
     };
     auto divider = [&] { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); };
     if (i >= 0 && i < p.count()) {
-        item(Edit, L"编辑\tF2");
-        item(Remove, L"移到回收站\tDel");
+        item(Edit, label::edit);
+        item(Remove, label::remove);
         divider();
     }
-    item(Add, L"添加待办\tCtrl+N");
-    item(Restore, L"恢复上次删除\tCtrl+Z", false, !p.board.trash.empty());
-    item(Filter, L"隐藏已完成", p.hideDone);
+    auto add = std::wstring(p.tr(label::add)) + L"\tCtrl+N";
+    AppendMenuW(m, MF_STRING, Add, add.c_str());
+    item(Restore, label::restore, false, !p.board.trash.empty());
+    item(Filter, label::hide, p.hideDone);
     HMENU options = CreatePopupMenu();
-    AppendMenuW(options, p.showArrows ? MF_CHECKED : 0, Arrows, L"显示上下箭头");
-    AppendMenuW(options, p.showEdit ? MF_CHECKED : 0, EditButton, L"显示编辑按钮");
-    AppendMenuW(options, p.raise ? MF_CHECKED : 0, Raise, L"已完成项排在顶部");
-    AppendMenuW(options, p.confirmDelete ? MF_CHECKED : 0, ConfirmDelete, L"删除前二次确认");
-    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(options), L"待办设置");
+    AppendMenuW(options, p.showArrows ? MF_CHECKED : 0, Arrows, p.tr(label::arrows));
+    AppendMenuW(options, p.showEdit ? MF_CHECKED : 0, EditButton, p.tr(label::editButton));
+    AppendMenuW(options, p.raise ? MF_CHECKED : 0, Raise, p.tr(label::raise));
+    AppendMenuW(options, p.confirmDelete ? MF_CHECKED : 0, ConfirmDelete, p.tr(label::confirmDelete));
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(options), p.tr(label::options));
     divider();
-    item(Compact, L"精简模式", p.compact);
-    item(Lock, L"锁定位置和大小", p.locked);
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, p.opacity == 140 ? MF_CHECKED : 0, Light, L"轻透");
-    AppendMenuW(sub, p.opacity == 190 ? MF_CHECKED : 0, Medium, L"标准");
-    AppendMenuW(sub, p.opacity == 230 ? MF_CHECKED : 0, Dark, L"深色");
-    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"背景浓度");
-    item(Larger, L"放大文字\tCtrl + 滚轮向上");
-    item(Smaller, L"缩小文字\tCtrl + 滚轮向下");
-    item(Reset, L"恢复默认布局");
+    item(Compact, label::compact, p.compact);
+    item(Lock, label::lock, p.locked);
+    item(Reset, label::reset);
     divider();
-    item(Reload, L"重新载入\tF5");
-    item(Folder, L"打开数据目录");
-    item(Licenses, L"开源许可…\tF1");
-    item(Toggle, IsWindowVisible(app.window) ? L"隐藏面板" : L"显示面板");
-    item(Exit, L"退出");
+    auto shortcut = startupShortcut();
+    bool enabled = !shortcut.empty() && GetFileAttributesW(shortcut.c_str()) != INVALID_FILE_ATTRIBUTES;
+    item(Startup, label::startup, enabled);
+    item(Appearance, label::theme);
+    HMENU languages = CreatePopupMenu();
+    AppendMenuW(languages, MF_STRING, System, p.tr(label::system));
+    AppendMenuW(languages, MF_STRING, Simplified, L"简体中文");
+    AppendMenuW(languages, MF_STRING, Traditional, L"繁體中文");
+    AppendMenuW(languages, MF_STRING, English, L"English");
+    CheckMenuRadioItem(languages, System, English, System + UINT(p.language), MF_BYCOMMAND);
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), p.tr(label::language));
+    divider();
+    item(Reload, label::reload);
+    item(Folder, label::folder);
+    item(Website, label::website);
+    item(About, label::about);
+    auto licenses = std::wstring(p.tr(label::licenses)) + L"…\tF1";
+    AppendMenuW(m, MF_STRING, Licenses, licenses.c_str());
+    divider();
+    item(Toggle, IsWindowVisible(app.window) ? label::hidePanel : label::showPanel);
+    item(Exit, label::exitApp);
     POINT pt{};
     GetCursorPos(&pt);
     SetForegroundWindow(app.window);
@@ -519,6 +479,36 @@ void menu(int i) {
     DestroyMenu(m);
     PostMessageW(app.window, WM_NULL, 0, 0);
     switch (id) {
+    case Startup:
+        if (!setStartup(shortcut, !enabled, app.customData))
+            MessageBoxW(app.window, p.tr(label::startupError), p.tr(label::title), MB_ICONWARNING);
+        return;
+    case Appearance: {
+        Theme original = p.theme;
+        POINT position = app.pos;
+        int first = p.first;
+        if (!editTheme(app.window, p, layout)) {
+            p.theme = original;
+            app.pos = position;
+            p.first = first;
+            layout();
+            return;
+        }
+        break;
+    }
+    case System:
+    case Simplified:
+    case Traditional:
+    case English:
+        p.language = Language(id - System);
+        applyLanguage();
+        break;
+    case About:
+        showAbout(app.window, p);
+        return;
+    case Website:
+        openWebsite(app.window, p);
+        return;
     case Add:
         ShowWindow(app.window, SW_SHOWNOACTIVATE);
         beginEdit(-1);
@@ -558,27 +548,12 @@ void menu(int i) {
     case Lock:
         p.locked = !p.locked;
         break;
-    case Light:
-        p.opacity = 140;
-        break;
-    case Medium:
-        p.opacity = 190;
-        break;
-    case Dark:
-        p.opacity = 230;
-        break;
-    case Larger:
-        p.font = std::min(36, p.font + 2);
-        break;
-    case Smaller:
-        p.font = std::max(14, p.font - 2);
-        break;
     case Reset:
         loadSettings(true);
         ShowWindow(app.window, SW_SHOWNOACTIVATE);
         break;
     case Licenses:
-        DialogBoxW(app.instance, MAKEINTRESOURCEW(IDD_LICENSE), app.window, LicenseProc);
+        showLicenses(app.window, p);
         return;
     case Folder:
         ShellExecuteW(nullptr, L"open", app.ini.parent_path().c_str(), nullptr, nullptr, SW_SHOW);
@@ -609,7 +584,7 @@ void keyDown(WPARAM key) {
     else if (ctrl && key == 'Z')
         act({Action::restore});
     else if (key == VK_F1)
-        DialogBoxW(app.instance, MAKEINTRESOURCEW(IDD_LICENSE), app.window, LicenseProc);
+        showLicenses(app.window, p);
     else if (key == VK_F5)
         reload();
     else if (key == VK_ESCAPE) {
@@ -731,13 +706,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             finishEdit(wp != 0);
         return 0;
     case kTray:
+        if (!IsWindowEnabled(hwnd)) return 0;
         if (lp == WM_RBUTTONUP)
             menu(-1);
         if (lp == WM_LBUTTONUP)
             ShowWindow(hwnd, IsWindowVisible(hwnd) ? SW_HIDE : SW_SHOWNOACTIVATE);
         return 0;
-    case WM_DISPLAYCHANGE:
     case WM_SETTINGCHANGE:
+        if (app.window && p.language == Language::system)
+            applyLanguage();
+        [[fallthrough]];
+    case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
         if (app.window && !app.moving)
             layout();
@@ -827,7 +806,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         app.wheel %= WHEEL_DELTA;
         if (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) {
-            p.font = std::clamp(p.font + 2 * ticks, 14, 36);
+            p.theme.font = std::clamp(p.theme.font + 2 * ticks, Theme::minFont, Theme::maxFont);
             layout();
             saveSettings();
         } else {
@@ -868,10 +847,12 @@ int run(HINSTANCE instance, PWSTR args) {
         if (s.size() > 1 && s.front() == L'"' && s.back() == L'"')
             s = s.substr(1, s.size() - 2);
         dir = fs::absolute(s);
+        app.customData = dir;
     } else
         dir = dataDirectory();
     fs::create_directories(dir);
     app.ini = dir / L"settings.ini";
+    p.loadPreferences(app.ini);
     app.store.path = dir / L"board.md";
     fs::path legacy;
     if (!custom && !fs::exists(app.store.path))
@@ -889,13 +870,11 @@ int run(HINSTANCE instance, PWSTR args) {
     wc.lpszClassName = kClass;
     if (!RegisterClassExW(&wc))
         return 1;
-    app.editBrush = CreateSolidBrush(RGB(33, 45, 54));
-    wc.hbrBackground = app.editBrush;
     wc.lpfnWndProc = EditorProc;
     wc.lpszClassName = L"DesktopTodoBoard.Input";
     if (!RegisterClassExW(&wc))
         return 1;
-    app.window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, kTitle, WS_POPUP, app.pos.x,
+    app.window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, p.tr(label::title), WS_POPUP, app.pos.x,
                                  app.pos.y, 1, 1, nullptr, nullptr, instance, nullptr);
     if (!app.window)
         return 1;
@@ -910,7 +889,6 @@ int run(HINSTANCE instance, PWSTR args) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    DeleteObject(app.editBrush);
     return int(msg.wParam);
 }
 } // namespace
@@ -930,14 +908,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     ULONG_PTR token{};
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
         return 1;
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 1;
     try {
         result = run(instance, args);
     } catch (const std::exception &) {
         MessageBoxW(nullptr,
-                    L"无法打开待办数据。请检查目录权限、board.md 格式或旧文件编码。\n没有覆盖原始文件。",
-                    kTitle, MB_ICONERROR);
+                    p.tr(label::openError),
+                    p.tr(label::title), MB_ICONERROR);
     }
+    if (SUCCEEDED(com)) CoUninitialize();
     Gdiplus::GdiplusShutdown(token);
     CloseHandle(lock);
     return result;
