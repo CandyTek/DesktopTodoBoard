@@ -3,6 +3,7 @@
 #include <shlobj.h>
 #include <algorithm>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -49,13 +50,20 @@ wstring decode(string bytes, bool legacy) {
     throw runtime_error("encoding");
 }
 
-string serialize(const Board &b) {
-    wstring s = L"# Todo\r\n";
+constexpr wchar_t workspaceHeader[] = L"# Workspace: ";
+bool validName(const wstring &name) {
+    return !name.empty() && name == trim(name) && name.find_first_of(L"\r\n\t") == wstring::npos;
+}
+
+string serialize(const Workspaces &data) {
+    wstring s;
     auto append = [&](const vector<Task> &items) {
         for (auto &t : items) {
             if (trim(t.text).empty())
                 throw runtime_error("invalid task");
-            s += t.done ? L"- [x] " : L"- [ ] ";
+            if (t.pinned) s += t.unplanned ? L"+*" : L"+";
+            else s += t.unplanned ? L'*' : L'-';
+            s += t.done ? L" [x] " : L" [ ] ";
             for (auto ch : t.text) {
                 if (ch == L'\n') s += L"\r\n  ";
                 else if (ch != L'\r') s += ch;
@@ -63,9 +71,16 @@ string serialize(const Board &b) {
             s += L"\r\n";
         }
     };
-    append(b.tasks);
-    s += L"\r\n## Trash\r\n";
-    append(b.trash);
+    set<wstring> names;
+    for (auto &b : data.boards) {
+        if (!validName(b.name) || !names.insert(b.name).second)
+            throw runtime_error("invalid workspace");
+        if (!s.empty()) s += L"\r\n";
+        s += workspaceHeader + b.name + L"\r\n";
+        append(b.tasks);
+        s += L"\r\n## Trash\r\n";
+        append(b.trash);
+    }
     int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, s.data(), int(s.size()), nullptr, 0, nullptr,
                                 nullptr);
     if (!n || n > 16 * 1024 * 1024)
@@ -76,31 +91,51 @@ string serialize(const Board &b) {
     return result;
 }
 
-Board parse(const string &data) {
+Workspaces parse(const string &data, const wstring &defaultName) {
     wistringstream lines(decode(data, false));
-    Board b;
-    bool trash = false;
+    Workspaces result;
+    result.current().name = defaultName;
+    set<wstring> names;
+    bool trash = false, started = false;
     wstring line;
     while (getline(lines, line)) {
         if (!line.empty() && line.back() == L'\r') line.pop_back();
-        auto &items = trash ? b.trash : b.tasks;
+        auto &items = trash ? result.boards.back().trash : result.boards.back().tasks;
         if (line.compare(0, 2, L"  ") == 0 && !items.empty()) {
             items.back().text += L"\r\n" + line.substr(2);
             continue;
         }
         line = trim(line);
-        if (line.empty() || line == L"# Todo")
+        if (line.empty())
             continue;
+        if (line.rfind(workspaceHeader, 0) == 0) {
+            auto name = trim(line.substr(std::size(workspaceHeader) - 1));
+            if (!validName(name) || !names.insert(name).second)
+                throw runtime_error("invalid workspace");
+            if (started) result.boards.emplace_back();
+            result.boards.back().name = name;
+            started = true;
+            trash = false;
+            continue;
+        }
+        if (!started) names.insert(defaultName);
+        started = true;
+        if (line == L"# Todo") continue;
         if (line == L"## Trash") {
             trash = true;
             continue;
         }
-        if (line.size() <= 6 ||
-            (line.compare(0, 6, L"- [x] ") && line.compare(0, 6, L"- [ ] ") && line.compare(0, 6, L"- [X] ")))
+        auto marker = line.substr(0, line.find(L' '));
+        bool pinned = marker == L"+" || marker == L"+*";
+        bool unplanned = marker == L"*" || marker == L"+*";
+        size_t check = marker.size() + 2;
+        if ((!pinned && !unplanned && marker != L"-") || line.size() <= check + 3 ||
+            line.compare(marker.size(), 2, L" [") || line.compare(check + 1, 2, L"] ") ||
+            (line[check] != L' ' && line[check] != L'x' && line[check] != L'X'))
             throw runtime_error("format");
-        (trash ? b.trash : b.tasks).push_back({trim(line.substr(6)), line[3] != L' '});
+        items.push_back({trim(line.substr(check + 3)), line[check] != L' ', unplanned, pinned});
     }
-    return b;
+    return result;
 }
 
 void importFile(const fs::path &path, vector<Task> &items, bool trash) {
@@ -129,27 +164,29 @@ fs::path legacyDirectory() {
     return folder(FOLDERID_Documents) / L"Rainmeter\\Skins\\rainmeter-todo\\todo";
 }
 
-Board Store::open(const fs::path &legacy) {
+Workspaces Store::open(const fs::path &legacy) {
     if (fs::exists(path))
         return reload();
-    Board b;
+    Workspaces data;
+    auto &b = data.current();
+    b.name = defaultName;
     if (!legacy.empty()) {
         importFile(legacy / L"tasks.txt", b.tasks, false);
         importFile(legacy / L"trash.txt", b.trash, true);
     }
-    save(b);
-    return b;
+    save(data);
+    return data;
 }
 
-Board Store::reload() {
+Workspaces Store::reload() {
     auto bytes = readFile(path);
-    auto b = parse(bytes);
+    auto b = parse(bytes, defaultName);
     snapshot = std::move(bytes);
     return b;
 }
 
-void Store::save(const Board &board) {
-    auto bytes = serialize(board);
+void Store::save(const Workspaces &data) {
+    auto bytes = serialize(data);
     auto tmp = path;
     tmp += L".tmp";
     bool exists = fs::exists(path);
@@ -196,10 +233,33 @@ void Board::toggle(int index) {
     t.done = !t.done;
 }
 
-vector<int> Board::visible(bool hideDone) const {
-    vector<int> result;
-    for (int i = 0; i < int(tasks.size()); ++i)
-        if (!hideDone || !tasks[i].done)
-            result.push_back(i);
-    return result;
+int Workspaces::find(const wstring &name) const {
+    for (int i = 0; i < size(); ++i)
+        if (boards[i].name == name) return i;
+    return -1;
+}
+
+bool Workspaces::setName(const wstring &name, bool create) {
+    auto clean = trim(name);
+    int match = find(clean);
+    if (!validName(clean) || (match >= 0 && (create || match != active))) return false;
+    if (create) {
+        boards.emplace_back();
+        active = size() - 1;
+    }
+    current().name = clean;
+    return true;
+}
+
+void Workspaces::removeCurrent() {
+    if (size() == 1) return;
+    boards.erase(boards.begin() + active);
+    active = min(active, size() - 1);
+}
+
+void Workspaces::transfer(int task, int destination) {
+    if (destination == active) return;
+    auto &tasks = current().tasks;
+    boards.at(destination).tasks.push_back(std::move(tasks.at(task)));
+    tasks.erase(tasks.begin() + task);
 }

@@ -20,18 +20,20 @@ int wmain(int argc, wchar_t **argv) {
     std::ofstream(dir / "tasks.txt", std::ios::binary) << "\r\n\xb2\xe2\xca\xd4|x||\r\nitem|||\r\n";
     std::ofstream(dir / "trash.txt") << "旧任务\n";
     Store store{dir / "board.md", {}};
-    auto b = store.open(dir);
+    auto importedData = store.open(dir);
+    auto &b = importedData.current();
     CHECK(b.tasks.size() == 2 && b.tasks[0].text == L"测试" && b.tasks[0].done && !b.tasks[1].done);
     CHECK(b.trash.size() == 1 && b.trash.front().text == L"旧任务");
     b.restore();
     b.move(2, 1);
     b.toggle(1);
-    CHECK(b.tasks[1].text == L"旧任务" && b.visible(true) == std::vector<int>{2});
+    CHECK(b.tasks[1].text == L"旧任务" && b.tasks[1].done && !b.tasks[2].done);
     b.tasks[1].text += L"\r\n第二行\r\n\r\n## Trash";
     b.erase(1);
     b.tasks.push_back({L"引号 ' \"  | 📝"});
-    store.save(b);
-    auto loaded = store.open(dir);
+    store.save(importedData);
+    auto copyData = store.open(dir);
+    auto &loaded = copyData.current();
     CHECK(loaded.tasks.back().text == b.tasks.back().text && loaded.trash.back().done);
     CHECK(loaded.trash.back().text == b.trash.back().text);
     CHECK(fs::exists(dir / "board.md.bak"));
@@ -42,7 +44,7 @@ int wmain(int argc, wchar_t **argv) {
     } catch (const std::runtime_error &) {
     }
     try {
-        store.save(b);
+        store.save(importedData);
         CHECK(false);
     } catch (const std::runtime_error &) {
     }
@@ -51,6 +53,52 @@ int wmain(int argc, wchar_t **argv) {
         b.erase(0);
     }
     CHECK(b.trash.size() == 20);
+    std::ofstream(store.path) << "# Todo\n- [ ] 原有任务\n- [X] 完成\n## Trash\n- [ ] 已删除\n";
+    store.defaultName = L"默认工作区";
+    auto spaces = store.reload();
+    CHECK(spaces.size() == 1 && spaces.current().name == L"默认工作区");
+    CHECK(spaces.current().tasks[0].group() == Group::inProgress);
+    CHECK(spaces.current().tasks[1].group() == Group::completed);
+    CHECK(spaces.current().trash[0].text == L"已删除");
+    CHECK(!spaces.setName(L"  ", true) && !spaces.setName(L"默认工作区", true));
+    CHECK(spaces.setName(L"  个人  ", true) && spaces.active == 1 && spaces.current().name == L"个人");
+    CHECK(spaces.current().tasks.empty() && spaces.current().trash.empty());
+    CHECK(!spaces.setName(L"默认工作区", false));
+    CHECK(spaces.setName(L"生活 & 旅行", false));
+    spaces.current().tasks.push_back({L"预订酒店\r\n# Workspace: 工作", false, true, true});
+    CHECK(spaces.current().tasks[0].group() == Group::pinned);
+    spaces.current().toggle(0);
+    spaces.current().erase(0);
+    spaces.active = 0;
+    spaces.current().tasks[0].pinned = true;
+    spaces.transfer(0, 1);
+    CHECK(spaces.current().tasks.size() == 1 && spaces.current().trash.size() == 1);
+    CHECK(spaces.setName(L"空清单", true));
+    store.save(spaces);
+    auto readBack = store.reload();
+    CHECK(readBack.size() == 3 && readBack.find(L"生活 & 旅行") == 1);
+    CHECK(readBack.boards[2].tasks.empty() && readBack.boards[2].trash.empty());
+    readBack.active = 1;
+    CHECK(readBack.current().tasks.front().text == L"原有任务");
+    CHECK(readBack.current().tasks.front().group() == Group::pinned);
+    readBack.current().restore();
+    CHECK(readBack.current().tasks.back().group() == Group::completed);
+    readBack.current().toggle(1);
+    CHECK(readBack.current().tasks.back().group() == Group::pinned);
+    readBack.current().tasks.back().pinned = false;
+    CHECK(readBack.current().tasks.back().group() == Group::unplanned);
+    CHECK(readBack.current().tasks.back().text == L"预订酒店\r\n# Workspace: 工作");
+    readBack.removeCurrent();
+    CHECK(readBack.current().name == L"空清单");
+    readBack.removeCurrent();
+    readBack.removeCurrent();
+    CHECK(readBack.size() == 1 && readBack.current().trash.front().text == L"已删除");
+    std::ofstream(store.path) << "# Workspace: A\n# Workspace: A\n";
+    try {
+        store.reload();
+        CHECK(false);
+    } catch (const std::runtime_error &) {
+    }
     CHECK(systemLanguage(0x0804) == Language::simplified); // Mainland China
     CHECK(systemLanguage(0x1004) == Language::simplified); // Singapore
     CHECK(systemLanguage(0x0404) == Language::traditional); // Taiwan
@@ -62,6 +110,13 @@ int wmain(int argc, wchar_t **argv) {
     std::ofstream(ini) << "[Panel]\nFont=18\nOpacity=140\n";
     Preferences prefs;
     prefs.loadPreferences(ini);
+    CHECK(!prefs.quickEnabled && !prefs.quickKey);
+    for (auto group : groups) CHECK(prefs.folded(group) == (group == Group::completed));
+    prefs.toggleFold(Group::completed);
+    prefs.toggleFold(Group::pinned);
+    prefs.toggleFold(Group::inProgress);
+    prefs.quickEnabled = true;
+    prefs.quickKey = MAKEWORD('J', 6);
     CHECK(prefs.language == Language::system && prefs.theme.background == 0x0c1018);
     CHECK(prefs.theme.font == 18 && prefs.theme.opacity == 140);
     prefs.language = Language::traditional;
@@ -69,14 +124,18 @@ int wmain(int argc, wchar_t **argv) {
     CHECK(prefs.savePreferences(ini));
     Preferences restored;
     restored.loadPreferences(ini);
+    CHECK(restored.quickEnabled && restored.quickKey == prefs.quickKey);
+    CHECK(restored.collapsed == prefs.collapsed && !restored.folded(Group::completed));
     CHECK(restored.language == Language::traditional && std::wstring(restored.tr(label::add)) == L"新增待辦");
     CHECK(Theme::colorRef(restored.theme.background) == RGB(0x12, 0x34, 0x56));
     CHECK(restored.theme.foreground == 0 && restored.theme.accent == 0xff2222);
     CHECK(restored.theme.font == 35 && restored.theme.opacity == 255);
-    std::ofstream(ini) << "[Panel]\nFont=999\nOpacity=0\nAccent=16777216\nLanguage=100\n";
+    std::ofstream(ini) << "[Panel]\nFont=999\nOpacity=0\nAccent=16777216\nLanguage=100\n"
+                          "Collapsed=16\nQuickEnabled=1\nQuickKey=65536\n";
     restored.loadPreferences(ini);
     CHECK(restored.theme.font == Theme::maxFont && restored.theme.opacity == 1);
     CHECK(restored.theme.accent == Theme{}.accent && restored.language == Language::system);
+    CHECK(restored.collapsed == Preferences::defaultCollapsed && !restored.quickEnabled && !restored.quickKey);
 
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
     {
@@ -102,34 +161,64 @@ int wmain(int argc, wchar_t **argv) {
     CoUninitialize();
     fs::remove_all(dir);
     Panel p;
-    p.board.tasks = {{L"一\r\n二"}, {L"完成", true}, {L"三"}};
+    p.board().tasks = {{L"一\r\n二"}, {L"完成", true}, {L"三"}, {L"待定", false, true},
+                       {L"置顶", false, false, true}};
     p.sync();
-    CHECK(p.confirmDelete && p.buttons()==1 && p.rows==std::vector<int>({1,0,2}));
-    CHECK(p.lines()==4 && p.hit(100,p.top()+2*p.line()).index==1);
-    CHECK(!p.sameGroup(0,1) && p.sameGroup(1,2));
-    CHECK(p.hit(936, p.top()+5).action==Action::row);
+    CHECK(p.confirmDelete && p.buttons()==1 && p.rows==std::vector<int>({4,0,2,3}));
+    CHECK(p.lines()==9 && p.hit(100,p.top()+4*p.line()).index==1);
+    CHECK(!p.sameGroup(0,1) && p.sameGroup(1,2) && !p.sameGroup(2,3));
+    CHECK(p.sections.size() == 4 && p.sections[1].count == 2);
+    CHECK((p.hit(35, p.top()+5) == Hit{Action::section, -1, Group::pinned}));
+    CHECK((p.hit(100, p.top()+8*p.line()) == Hit{Action::section, -1, Group::completed}));
+    CHECK(p.hit(936, p.rowY(0)+5).action==Action::row);
     p.showEdit=true;
-    CHECK(p.hit(936,p.top()+5).action==Action::edit);
+    CHECK(p.hit(936,p.rowY(0)+5).action==Action::edit);
     p.showEdit=false;
     p.showArrows=true;
-    CHECK(p.hit(936,p.top()+p.line()+5).action==Action::down);
-    p.raise=false;
+    CHECK(p.hit(936,p.rowY(1)+5).action==Action::down);
+    CHECK(p.hit(936,p.rowY(2)+5).action==Action::none);
+    p.toggleFold(Group::completed);
     p.sync();
-    CHECK(p.rows.front()==0 && p.sameGroup(0,1));
+    CHECK(p.rows == std::vector<int>({4,0,2,3,1}) && p.lines() == 10);
+    for (auto group : groups) p.toggleFold(group);
+    p.sync();
+    CHECK(p.count() == 0 && p.lines() == 4);
+    for (int i = 0; i < 4; ++i) {
+        CHECK(p.rowAt(i) == -1);
+        CHECK((p.hit(150, p.top()+i*p.line()) == Hit{Action::section, -1, groups[i]}));
+    }
+    p.capacity = 2;
+    p.toggleSection(Group::inProgress);
+    CHECK(p.rows == std::vector<int>({0,2}) && p.lines() == 7);
+    CHECK(p.first == 1 && p.hit(35, p.top()+p.line()).action == Action::check);
+    p.capacity = 1;
+    p.reveal(0);
+    CHECK(p.first == 2 && p.hit(35, p.top()+5).action == Action::check);
+    for (int width : {360, 519, 520, 640, 1000}) {
+        p.width = width;
+        int y = p.bottom()+30;
+        CHECK(p.hit(35,y).action == Action::add);
+        CHECK(p.hit(p.spinnerLeft()+15,y).action == Action::previous);
+        CHECK(p.hit(p.spinnerLeft()+p.spinnerWidth()/2,y).action == Action::workspace);
+        CHECK(p.hit(p.spinnerLeft()+p.spinnerWidth()-15,y).action == Action::next);
+        CHECK(p.hit(width-70,y).action == Action::header);
+        CHECK(p.hit(width-35,y).action == Action::restore);
+    }
     p=Panel{};
     p.language = Language::simplified;
-    p.board.tasks = {{L"整理产品需求与迭代计划", true}, {L"确认设计评审时间", true},
+    p.board().tasks = {{L"整理产品需求与迭代计划", true}, {L"确认设计评审时间", true},
                      {L"完善桌面面板的交互动效"},       {L"测试多显示器与 DPI 缩放"},
                      {L"检查中文输入法候选框的位置"},   {L"整理本周会议记录"},
                      {L"更新 README 和发布说明"},       {L"备份项目文件"}};
     p.width = 640;
     p.capacity = 4;
+    p.toggleFold(Group::completed);
     p.sync();
-    p.reveal(6);
-    CHECK(p.first == 3 && p.hit(34, p.top() + 8).index == 3);
-    p.hideDone = true;
+    p.reveal(7);
+    CHECK(p.first == 6 && p.hit(34, p.top() + 8).index == 5);
+    p.toggleFold(Group::completed);
     p.sync();
-    CHECK(p.count() == 6 && p.first == 2 && p.hit(32, p.height() - 30).action == Action::add);
+    CHECK(p.count() == 6 && p.first == 4 && p.hit(32, p.height() - 30).action == Action::add);
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token;
     CHECK(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok);
@@ -138,7 +227,7 @@ int wmain(int argc, wchar_t **argv) {
         sample.width = 360;
         sample.theme = {0xe7e9fc, 0x14263a, 0x3264fa, 36, 255};
         sample.language = Language::english;
-        sample.board.tasks = {{L"Task"}};
+        sample.board().tasks = {{L"Task"}};
         sample.sync();
         CHECK(sample.line() == 51);
         std::vector<DWORD> pixels(sample.width * sample.height());
@@ -151,11 +240,14 @@ int wmain(int argc, wchar_t **argv) {
         CHECK((pixels[12 * sample.width + 120] >> 24) == 1);
     }
     if (argc > 1 && std::wstring(argv[1]) == L"--preview") {
-        p.hideDone = false;
+        p.board().tasks[2].pinned = true;
         p.capacity = 20;
         p.selected = -1;
-        p.sync();
-        p.board.tasks[3].text += L"\r\n检查不同分辨率下的显示效果";
+        p.spaces.setName(L"项目开发", false);
+        p.spaces.setName(L"个人", true);
+        p.spaces.active = 0;
+        p.board().tasks[6].unplanned = p.board().tasks[7].unplanned = true;
+        p.board().tasks[3].text += L"\r\n检查不同分辨率下的显示效果";
         p.sync();
         p.hot = {Action::row, 3};
         {
@@ -172,10 +264,11 @@ int wmain(int argc, wchar_t **argv) {
         auto tmp = dir;
         CHECK(fs::create_directory(tmp));
         Store imported{tmp / "test.md", {}};
-        auto copy = imported.open(legacyDirectory());
-        std::cout << "tasks " << copy.tasks.size() << " pending " << copy.visible(true).size() << " trash "
+        auto copy = imported.open(legacyDirectory()).current();
+        auto pending = std::count_if(copy.tasks.begin(), copy.tasks.end(), [](const Task &t) { return !t.done; });
+        std::cout << "tasks " << copy.tasks.size() << " pending " << pending << " trash "
                   << copy.trash.size() << std::endl;
-        CHECK(imported.reload().tasks.size() == copy.tasks.size());
+        CHECK(imported.reload().current().tasks.size() == copy.tasks.size());
         fs::remove_all(tmp);
     }
 }

@@ -32,11 +32,10 @@ inline constexpr Text title{L"桌面待办", L"桌面待辦", L"DesktopTodoBoard
 inline constexpr Text tip{L"桌面待办 · 右键打开菜单", L"桌面待辦 · 按右鍵開啟選單", L"DesktopTodoBoard · Right-click for menu"};
 inline constexpr Text list{L"待办清单", L"待辦清單", L"To-do list"};
 inline constexpr Text empty{L"还没有待办", L"還沒有待辦", L"No tasks yet"};
-inline constexpr Text allDone{L"待办已全部完成", L"待辦已全部完成", L"All tasks completed"};
 inline constexpr Text addHint{L"点击这里添加一项", L"按這裡新增一項", L"Click here to add a task"};
 inline constexpr Text add{L"添加待办", L"新增待辦", L"Add task"};
-inline constexpr Text hide{L"隐藏已完成", L"隱藏已完成", L"Hide done"};
-inline constexpr Text show{L"显示已完成", L"顯示已完成", L"Show done"};
+inline constexpr Text hide{L"折叠已完成", L"摺疊已完成", L"Fold done"};
+inline constexpr Text show{L"展开已完成", L"展開已完成", L"Show done"};
 inline constexpr Text editTitle{L"编辑待办", L"編輯待辦", L"Edit task"};
 inline constexpr Text editHint{L"输入待办，按回车保存", L"輸入待辦，按 Enter 儲存", L"Enter a task and press Enter to save"};
 inline constexpr Text confirm{L"确认删除", L"確認刪除", L"Confirm deletion"};
@@ -47,13 +46,39 @@ inline constexpr Text restore{L"恢复上次删除\tCtrl+Z", L"復原上次刪�
 inline constexpr Text options{L"待办设置", L"待辦設定", L"Task settings"};
 inline constexpr Text arrows{L"显示上下箭头", L"顯示上下箭頭", L"Show up and down arrows"};
 inline constexpr Text editButton{L"显示编辑按钮", L"顯示編輯按鈕", L"Show edit button"};
-inline constexpr Text raise{L"已完成项排在顶部", L"已完成項目置頂", L"Show completed tasks first"};
+inline constexpr Text completed{L"已完成", L"已完成", L"Completed"};
+inline constexpr Text unplanned{L"未规划", L"未規劃", L"Unplanned"};
+inline constexpr Text inProgress{L"进行中", L"進行中", L"In progress"};
+inline constexpr Text pinned{L"置顶", L"置頂", L"Pinned"};
+inline constexpr Text pin{L"置顶任务", L"置頂任務", L"Pin task"};
+inline constexpr Text unpin{L"取消置顶", L"取消置頂", L"Unpin task"};
+inline constexpr Text quickAdd{L"快速添加", L"快速新增", L"Quick add"};
+inline constexpr Text quickHint{L"Enter 保存   Esc 取消", L"Enter 儲存   Esc 取消", L"Enter to save   Esc to cancel"};
+inline constexpr Text hotkey{L"快速添加快捷键…", L"快速新增快捷鍵…", L"Quick add shortcut…"};
+inline constexpr Text enableKey{L"启用全局快捷键", L"啟用全域快捷鍵", L"Enable global shortcut"};
+inline constexpr Text clear{L"清空", L"清除", L"Clear"};
+inline constexpr Text keyHint{L"请按含 Ctrl 或 Alt 的组合键，或使用功能键。", L"請按含 Ctrl 或 Alt 的組合鍵，或使用功能鍵。", L"Use Ctrl or Alt with another key, or a function key."};
+inline constexpr Text keyError{L"快捷键无效或已被占用，请换一个组合键。", L"快捷鍵無效或已被占用，請換一組快捷鍵。", L"Shortcut invalid or in use. Choose a different shortcut."};
+inline constexpr Text plan{L"移到进行中\tCtrl+P", L"移到進行中\tCtrl+P", L"Start task\tCtrl+P"};
+inline constexpr Text unplan{L"移到未规划\tCtrl+P", L"移到未規劃\tCtrl+P", L"Mark as unplanned\tCtrl+P"};
+inline constexpr Text defaultWorkspace{L"默认工作区", L"預設工作區", L"Default"};
+inline constexpr Text newWorkspace{L"新建工作区", L"新增工作區", L"New workspace"};
+inline constexpr Text renameWorkspace{L"重命名工作区", L"重新命名工作區", L"Rename workspace"};
+inline constexpr Text deleteWorkspace{L"删除工作区", L"刪除工作區", L"Delete workspace"};
+inline constexpr Text moveWorkspace{L"移动到工作区", L"移動到工作區", L"Move to workspace"};
+inline constexpr Text workspaceName{L"工作区名称", L"工作區名稱", L"Workspace name"};
+inline constexpr Text invalidName{L"请输入非空且不重复的名称。", L"請輸入非空且不重複的名稱。", L"Enter a unique, non-empty name."};
+inline constexpr Text deleteWorkspacePrompt{
+    L"确定删除此工作区及其全部待办和回收站记录吗？此操作无法撤销。",
+    L"確定刪除此工作區及其全部待辦和資源回收筒記錄嗎？此操作無法復原。",
+    L"Delete this workspace, including all tasks and trash? This cannot be undone."};
 inline constexpr Text confirmDelete{L"删除前二次确认", L"刪除前再次確認", L"Confirm before deleting"};
 inline constexpr Text compact{L"精简模式", L"精簡模式", L"Compact mode"};
 inline constexpr Text lock{L"锁定位置和大小", L"鎖定位置和大小", L"Lock position and size"};
 inline constexpr Text reset{L"恢复默认布局", L"還原預設版面配置", L"Reset layout"};
 inline constexpr Text reload{L"重新载入\tF5", L"重新載入\tF5", L"Reload\tF5"};
-inline constexpr Text folder{L"打开数据目录", L"開啟資料夾", L"Open data folder"};
+inline constexpr Text folder{L"打开数据文件夹", L"開啟資料所在的資料夾", L"Open data folder"};
+inline constexpr Text folderError{L"无法打开数据文件夹", L"無法開啟資料所在的資料夾", L"Could not open data folder"};
 inline constexpr Text hidePanel{L"隐藏面板", L"隱藏面板", L"Hide panel"};
 inline constexpr Text showPanel{L"显示面板", L"顯示面板", L"Show panel"};
 inline constexpr Text exitApp{L"退出", L"結束", L"Exit"};

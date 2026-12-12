@@ -17,7 +17,7 @@
 
 namespace {
 constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
-constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3;
+constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3, kQuickAdd = WM_APP + 4;
 const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
 struct Application {
@@ -25,17 +25,42 @@ struct Application {
     Store store;
     fs::path ini, customData;
     HWND window{}, editor{}, edit{};
+    WORD registeredKey{};
+    bool quick = false;
+    HWND previousWindow{};
+    RECT quickArea{};
+    int quickDpi = 96;
+    int editorPx(int value) const { return MulDiv(value, quick ? quickDpi : dpi, 96); }
     HFONT font{};
     HINSTANCE instance{};
     int editing = -1, maxRows = 24, dpi = 96, wheel = 0;
     POINT pos{}, anchor{}, start{};
     Hit pressed;
     int anchorWidth{}, anchorHeight{};
-    bool composing = false, finishing = false, moving = false;
+    bool composing = false, finishing = false, moving = false, menuOpen = false;
     int px(int value) const { return MulDiv(value, dpi, 96); }
     int dip(int value) const { return MulDiv(value, 96, dpi); }
 } app;
 Panel &p = app.panel;
+
+bool applyHotkey(WORD key) {
+    if (app.registeredKey == key) return true;
+    if (key) {
+        BYTE vk = LOBYTE(key), flags = HIBYTE(key);
+        if (!vk || vk == VK_F12 || (flags & ~(HOTKEYF_CONTROL | HOTKEYF_ALT | HOTKEYF_SHIFT | HOTKEYF_EXT)))
+            return false;
+        UINT mods = MOD_NOREPEAT;
+        if (flags & HOTKEYF_CONTROL) mods |= MOD_CONTROL;
+        if (flags & HOTKEYF_ALT) mods |= MOD_ALT;
+        if (flags & HOTKEYF_SHIFT) mods |= MOD_SHIFT;
+        if (!(mods & (MOD_CONTROL | MOD_ALT)) && (vk < VK_F1 || vk > VK_F24)) return false;
+        // Reserve the new combination first so a conflict leaves the old shortcut working.
+        if (!RegisterHotKey(app.window, key, mods, vk)) return false;
+    }
+    if (app.registeredKey) UnregisterHotKey(app.window, app.registeredKey);
+    app.registeredKey = key;
+    return true;
+}
 
 void tray(DWORD op) {
     NOTIFYICONDATAW n{};
@@ -72,22 +97,24 @@ void saveSettings() {
         MessageBoxW(app.window, p.tr(label::settingsError), p.tr(label::title), MB_ICONWARNING);
     put(L"Locked", p.locked);
     put(L"Compact", p.compact);
-    put(L"HideDone", p.hideDone);
-    put(L"Raise", p.raise);
+    put(L"Workspace", p.spaces.active);
     put(L"ShowArrows", p.showArrows);
     put(L"ShowEdit", p.showEdit);
     put(L"ConfirmDelete", p.confirmDelete);
 }
 
-RECT workArea(POINT pos) {
-    HMONITOR monitor = MonitorFromPoint(pos, MONITOR_DEFAULTTONEAREST);
+RECT workArea(HMONITOR monitor, int &dpi) {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     GetMonitorInfoW(monitor, &info);
     UINT x = 96, y = 96;
     if (SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)))
-        app.dpi = int(x);
+        dpi = int(x);
     return info.rcWork;
+}
+
+RECT workArea(POINT pos) {
+    return workArea(MonitorFromPoint(pos, MONITOR_DEFAULTTONEAREST), app.dpi);
 }
 
 void loadSettings(bool reset = false) {
@@ -98,8 +125,9 @@ void loadSettings(bool reset = false) {
     p.width = std::clamp(get(L"Width", 1000), 360, 3000);
     p.locked = get(L"Locked", 0) != 0;
     p.compact = get(L"Compact", 0) != 0;
-    p.hideDone = get(L"HideDone", 0) != 0;
-    p.raise = get(L"Raise", 1) != 0;
+    if (reset) p.collapsed = Preferences::defaultCollapsed;
+    if (!reset)
+        p.spaces.active = std::clamp(get(L"Workspace", 0), 0, p.spaces.size() - 1);
     p.showArrows = get(L"ShowArrows", 0) != 0;
     p.showEdit = get(L"ShowEdit", 0) != 0;
     p.confirmDelete = get(L"ConfirmDelete", 1) != 0;
@@ -152,7 +180,7 @@ bool draw() {
     return ok;
 }
 
-bool commit(Board next, int select) {
+bool commit(Workspaces next, int select) {
     try {
         app.store.save(next);
     } catch (const std::exception &) {
@@ -161,7 +189,12 @@ bool commit(Board next, int select) {
                     p.tr(label::title), MB_OK | MB_ICONWARNING);
         return false;
     }
-    p.board = std::move(next);
+    bool changed = next.active != p.spaces.active || next.size() != p.spaces.size();
+    p.spaces = std::move(next);
+    if (changed) {
+        p.first = 0;
+        saveSettings();
+    }
     p.sync();
     layout();
     if (select >= 0)
@@ -172,10 +205,17 @@ bool commit(Board next, int select) {
 }
 
 void reload() {
-    if (app.edit || GetCapture() == app.window)
+    // Popup commands refer to row and workspace indices from when the menu opened.
+    if (app.edit || app.menuOpen || GetCapture() == app.window || !IsWindowEnabled(app.window))
         return;
     try {
-        p.board = app.store.reload();
+        auto next = app.store.reload();
+        int index = next.find(p.board().name);
+        if (index < 0) p.first = 0;
+        next.active = std::max(0, index);
+        bool changed = next.active != p.spaces.active;
+        p.spaces = std::move(next);
+        if (changed) saveSettings();
         p.selected = -1;
         p.sync();
         layout();
@@ -197,24 +237,31 @@ bool finishEdit(bool save) {
         s.resize(GetWindowTextW(app.edit, s.data(), len + 1));
         s = trim(s);
         if (!s.empty()) {
-            Board next = p.board;
-            int index = app.editing;
-            if (index < 0) {
-                next.tasks.push_back({s});
-                index = p.count();
-            } else
-                next.tasks[p.rows[index]].text = s;
-            if (!commit(std::move(next), index)) {
+            auto next = p.spaces;
+            int task;
+            if (app.editing < 0) {
+                task = int(next.current().tasks.size());
+                next.current().tasks.push_back({s});
+            } else {
+                task = p.rows[app.editing];
+                next.current().tasks[task].text = s;
+            }
+            int previousTask = p.selected >= 0 ? p.rows[p.selected] : -1;
+            if (!commit(std::move(next), -1)) {
                 app.finishing = false;
                 SetFocus(app.edit);
                 return false;
             }
+            if (app.quick) p.selected = p.rowOf(previousTask);
+            else if (int row = p.rowOf(task); row >= 0) p.reveal(row);
         }
     }
+    if (app.quick && GetForegroundWindow() == app.editor && IsWindow(app.previousWindow))
+        SetForegroundWindow(app.previousWindow);
     app.edit = nullptr;
     DestroyWindow(std::exchange(app.editor, nullptr));
     DeleteObject(std::exchange(app.font, nullptr));
-    app.composing = app.finishing = false;
+    app.quick = app.composing = app.finishing = false;
     return true;
 }
 
@@ -243,6 +290,17 @@ LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, D
 
 void fitEditor() {
     int lines = int(SendMessageW(app.edit, EM_GETLINECOUNT, 0, 0));
+    if (app.quick) {
+        RECT area = app.quickArea;
+        int w = std::min<int>(app.editorPx(480), area.right - area.left);
+        int h = app.editorPx(49 + 28 * std::clamp(lines, 1, 6));
+        int x = area.left + (area.right - area.left - w) / 2;
+        int y = area.top + (area.bottom - area.top - h) / 3;
+        MoveWindow(app.editor, x, y, w, h, TRUE);
+        MoveWindow(app.edit, app.editorPx(16), app.editorPx(36), w - app.editorPx(32), h - app.editorPx(44), TRUE);
+        SendMessageW(app.edit, EM_SCROLLCARET, 0, 0);
+        return;
+    }
     int h = app.px((app.editing < 0 ? 49 : p.line()) + (std::clamp(lines, 1, 8) - 1) * p.line());
     int w = app.px(p.width - 78);
     int inset = std::max(0, (app.px(app.editing < 0 ? 49 : p.line()) -
@@ -269,7 +327,22 @@ LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         GetClientRect(hwnd, &rect);
         SetDCBrushColor(dc, Theme::colorRef(p.theme.background));
         FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-        rect.top = rect.bottom - app.px(2);
+        if (app.quick) {
+            HFONT font = CreateFontW(-app.editorPx(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                     DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft YaHei UI");
+            auto old = SelectObject(dc, font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, Theme::colorRef(p.theme.foreground));
+            RECT hint{rect.right - app.editorPx(222), 0, rect.right - app.editorPx(16), app.editorPx(34)};
+            DrawTextW(dc, p.tr(label::quickHint), -1, &hint, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+            RECT title{app.editorPx(16), 0, hint.left - app.editorPx(6), hint.bottom};
+            SetTextColor(dc, Theme::colorRef(p.theme.accent));
+            auto caption = std::wstring(p.tr(label::quickAdd)) + L"  ·  " + p.board().name;
+            DrawTextW(dc, caption.c_str(), -1, &title, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(dc, old);
+            DeleteObject(font);
+        }
+        rect.top = rect.bottom - app.editorPx(2);
         SetDCBrushColor(dc, Theme::colorRef(p.theme.accent));
         FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         EndPaint(hwnd, &ps);
@@ -293,9 +366,9 @@ LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// A temporary owned popup keeps Windows' native caret, selection and IME
-// outside the per-pixel layered surface. It is closed on focus loss.
-void beginEdit(int index) {
+// Keep the native caret, selection and IME outside the layered surface.
+// Quick add is unowned so it also works when the desktop panel is hidden.
+void beginEdit(int index, bool quick = false) {
     if (app.edit || index >= p.count())
         return;
     if (index >= 0)
@@ -303,13 +376,17 @@ void beginEdit(int index) {
     app.editing = index;
     int y = index < 0 ? p.bottom() + 6 : p.rowY(index);
     int h = app.px(index < 0 ? 49 : p.line()), w = app.px(p.width - 78);
-    int size = app.px(p.theme.font);
-    app.editor = CreateWindowExW(WS_EX_TOOLWINDOW, L"DesktopTodoBoard.Input", p.tr(label::editTitle),
+    if (quick) {
+        app.previousWindow = GetForegroundWindow();
+        app.quickArea = workArea(MonitorFromWindow(app.previousWindow, MONITOR_DEFAULTTOPRIMARY), app.quickDpi);
+    }
+    app.editor = CreateWindowExW(WS_EX_TOOLWINDOW | (quick ? WS_EX_TOPMOST : 0),
+                                 L"DesktopTodoBoard.Input", p.tr(quick ? label::quickAdd : label::editTitle),
                                  WS_POPUP | WS_CLIPCHILDREN, app.pos.x + app.px(55), app.pos.y + app.px(y), w,
-                                 h, app.window, nullptr, app.instance, nullptr);
+                                 h, quick ? nullptr : app.window, nullptr, app.instance, nullptr);
     if (!app.editor)
         return;
-    auto text = index < 0 ? L"" : p.board.tasks[p.rows[index]].text.c_str();
+    auto text = index < 0 ? L"" : p.board().tasks[p.rows[index]].text.c_str();
     app.edit = CreateWindowExW(0, L"EDIT", text, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL |
                                ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 0, 0, w, h, app.editor, nullptr,
                                app.instance, nullptr);
@@ -317,8 +394,9 @@ void beginEdit(int index) {
         DestroyWindow(std::exchange(app.editor, nullptr));
         return;
     }
+    app.quick = quick;
     LOGFONTW lf{};
-    lf.lfHeight = -size;
+    lf.lfHeight = -app.editorPx(quick ? 20 : p.theme.font);
     lf.lfWeight = FW_BOLD;
     lf.lfQuality = CLEARTYPE_QUALITY;
     wcscpy_s(lf.lfFaceName, L"Microsoft YaHei UI");
@@ -330,16 +408,78 @@ void beginEdit(int index) {
     SetWindowSubclass(app.edit, EditProc, 1, 0);
     fitEditor();
     ShowWindow(app.editor, SW_SHOW);
+    if (quick) SetForegroundWindow(app.editor);
     SetFocus(app.edit);
     redraw();
+}
+
+void quickAdd() {
+    if (app.finishing || app.menuOpen || GetCapture() == app.window || !IsWindowEnabled(app.window)) return;
+    if (!app.edit) beginEdit(-1, true);
+    else if (app.quick && IsWindowEnabled(app.editor)) {
+        SetForegroundWindow(app.editor);
+        SetFocus(app.edit);
+    }
 }
 
 void reorder(int from, int to) {
     if (!p.sameGroup(from, to) || from == to)
         return;
-    Board b = p.board;
-    b.move(p.rows[from], p.rows[to]);
-    commit(std::move(b), to);
+    auto next = p.spaces;
+    next.current().move(p.rows[from], p.rows[to]);
+    commit(std::move(next), to);
+}
+
+void switchWorkspace(int index) {
+    if (index == p.spaces.active || index < 0 || index >= p.spaces.size()) return;
+    p.spaces.active = index;
+    p.first = 0;
+    p.selected = -1;
+    p.sync();
+    layout();
+    saveSettings();
+}
+
+void appendWorkspaces(HMENU menu, int firstId, bool destinations) {
+    for (int i = 0; i < p.spaces.size(); ++i) {
+        if (destinations && i == p.spaces.active) continue;
+        std::wstring title;
+        for (wchar_t ch : p.spaces.boards[i].name) {
+            if (ch == L'&') title += L'&';
+            title += ch;
+        }
+        AppendMenuW(menu, MF_STRING, firstId + i, title.c_str());
+    }
+    if (!destinations)
+        CheckMenuRadioItem(menu, firstId, firstId + p.spaces.size() - 1, firstId + p.spaces.active, MF_BYCOMMAND);
+}
+
+void workspaceMenu() {
+    enum { Create = 1, Rename, Delete, FirstWorkspace };
+    HMENU menu = CreatePopupMenu();
+    appendWorkspaces(menu, FirstWorkspace, false);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, Create, p.tr(label::newWorkspace));
+    AppendMenuW(menu, MF_STRING, Rename, p.tr(label::renameWorkspace));
+    AppendMenuW(menu, p.spaces.size() == 1 ? MF_GRAYED : MF_STRING, Delete, p.tr(label::deleteWorkspace));
+    int x = app.pos.x + app.px(p.spinnerLeft() + p.spinnerWidth() / 2);
+    int y = app.pos.y + app.px(p.bottom() + 10);
+    int id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_CENTERALIGN | TPM_BOTTOMALIGN,
+                            x, y, 0, app.window, nullptr);
+    DestroyMenu(menu);
+    if (!id) return;
+    if (id >= FirstWorkspace) {
+        switchWorkspace(id - FirstWorkspace);
+        return;
+    }
+    auto next = p.spaces;
+    if (id == Delete) {
+        auto prompt = next.current().name + L"\n\n" + p.tr(label::deleteWorkspacePrompt);
+        if (MessageBoxW(app.window, prompt.c_str(), p.tr(label::deleteWorkspace),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
+        next.removeCurrent();
+    } else if (!editWorkspace(app.window, p, next, id == Create)) return;
+    commit(std::move(next), -1);
 }
 
 void act(Hit hit) {
@@ -347,6 +487,15 @@ void act(Hit hit) {
     if (i >= p.count())
         return;
     switch (hit.action) {
+    case Action::previous:
+    case Action::next: {
+        int step = hit.action == Action::next ? 1 : -1;
+        switchWorkspace((p.spaces.active + step + p.spaces.size()) % p.spaces.size());
+        break;
+    }
+    case Action::workspace:
+        workspaceMenu();
+        break;
     case Action::row:
         p.selected = i;
         redraw();
@@ -364,10 +513,13 @@ void act(Hit hit) {
         reorder(i, i + 1);
         break;
     case Action::check:
+    case Action::pin:
+    case Action::planning:
     case Action::remove: {
         if (i < 0)
             break;
-        Board b = p.board;
+        auto next = p.spaces;
+        auto &b = next.current();
         bool remove = hit.action == Action::remove;
         int task = p.rows[i];
         if (remove) {
@@ -380,30 +532,39 @@ void act(Hit hit) {
                     break;
             }
             b.erase(task);
-            commit(std::move(b), i);
+            commit(std::move(next), i);
         } else {
-            b.toggle(task);
-            if (commit(std::move(b), i) && !p.hideDone)
-                p.reveal(p.rowOf(task));
+            if (hit.action == Action::pin) {
+                auto &t = b.tasks[task];
+                if (t.done) break;
+                t.pinned = !t.pinned;
+            } else if (hit.action == Action::planning) {
+                auto &t = b.tasks[task];
+                if (t.done || t.pinned) break;
+                t.unplanned = !t.unplanned;
+            } else b.toggle(task);
+            if (commit(std::move(next), -1)) {
+                int row = p.rowOf(task);
+                p.reveal(row >= 0 ? row : i);
+            }
         }
         break;
     }
-    case Action::filter:
-        p.hideDone = !p.hideDone;
-        p.first = 0;
-        p.selected = -1;
-        p.sync();
+    case Action::section:
+    case Action::filter: {
+        p.toggleSection(hit.action == Action::filter ? Group::completed : hit.group);
         layout();
         saveSettings();
         break;
+    }
     case Action::restore:
-        if (!p.board.trash.empty()) {
-            Board b = p.board;
+        if (!p.board().trash.empty()) {
+            auto next = p.spaces;
+            auto &b = next.current();
             b.restore();
-            bool revealDone = b.tasks.back().done && p.hideDone;
-            if (commit(std::move(b), -1)) {
-                if (revealDone) act({Action::filter});
-                p.reveal(p.rowOf(int(p.board.tasks.size()) - 1));
+            if (commit(std::move(next), -1)) {
+                int row = p.rowOf(int(p.board().tasks.size()) - 1);
+                if (row >= 0) p.reveal(row);
             }
         }
         break;
@@ -422,9 +583,9 @@ void menu(int i) {
     if (app.edit && !finishEdit(true))
         return;
     enum Command {
-        Add = 1, Edit, Remove, Restore, Filter, Raise, Arrows, EditButton, ConfirmDelete,
-        Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance,
-        About, Website, System, Simplified, Traditional, English
+        Add = 1, Edit, Remove, Restore, Filter, Pin, Planning, Arrows, EditButton, ConfirmDelete,
+        Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance, Hotkey,
+        About, Website, System, Simplified, Traditional, English, FirstDestination
     };
     HMENU m = CreatePopupMenu();
     auto item = [&](Command cmd, const label::Text &text, bool checked = false, bool enabled = true) {
@@ -433,17 +594,26 @@ void menu(int i) {
     auto divider = [&] { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); };
     if (i >= 0 && i < p.count()) {
         item(Edit, label::edit);
+        const auto &task = p.board().tasks[p.rows[i]];
+        if (!task.done) {
+            item(Pin, task.pinned ? label::unpin : label::pin);
+            if (!task.pinned) item(Planning, task.unplanned ? label::plan : label::unplan);
+        }
+        if (p.spaces.size() > 1) {
+            HMENU destinations = CreatePopupMenu();
+            appendWorkspaces(destinations, FirstDestination, true);
+            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(destinations), p.tr(label::moveWorkspace));
+        }
         item(Remove, label::remove);
         divider();
     }
     auto add = std::wstring(p.tr(label::add)) + L"\tCtrl+N";
     AppendMenuW(m, MF_STRING, Add, add.c_str());
-    item(Restore, label::restore, false, !p.board.trash.empty());
-    item(Filter, label::hide, p.hideDone);
+    item(Restore, label::restore, false, !p.board().trash.empty());
+    item(Filter, p.folded(Group::completed) ? label::show : label::hide);
     HMENU options = CreatePopupMenu();
     AppendMenuW(options, p.showArrows ? MF_CHECKED : 0, Arrows, p.tr(label::arrows));
     AppendMenuW(options, p.showEdit ? MF_CHECKED : 0, EditButton, p.tr(label::editButton));
-    AppendMenuW(options, p.raise ? MF_CHECKED : 0, Raise, p.tr(label::raise));
     AppendMenuW(options, p.confirmDelete ? MF_CHECKED : 0, ConfirmDelete, p.tr(label::confirmDelete));
     AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(options), p.tr(label::options));
     divider();
@@ -454,6 +624,7 @@ void menu(int i) {
     auto shortcut = startupShortcut();
     bool enabled = !shortcut.empty() && GetFileAttributesW(shortcut.c_str()) != INVALID_FILE_ATTRIBUTES;
     item(Startup, label::startup, enabled);
+    item(Hotkey, label::hotkey, app.registeredKey != 0);
     item(Appearance, label::theme);
     HMENU languages = CreatePopupMenu();
     AppendMenuW(languages, MF_STRING, System, p.tr(label::system));
@@ -478,7 +649,16 @@ void menu(int i) {
     int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, app.window, nullptr);
     DestroyMenu(m);
     PostMessageW(app.window, WM_NULL, 0, 0);
+    if (id >= FirstDestination && i >= 0 && i < p.count()) {
+        auto next = p.spaces;
+        next.transfer(p.rows[i], id - FirstDestination);
+        commit(std::move(next), i);
+        return;
+    }
     switch (id) {
+    case Hotkey:
+        if (editHotkey(app.window, p, applyHotkey)) saveSettings();
+        return;
     case Startup:
         if (!setStartup(shortcut, !enabled, app.customData))
             MessageBoxW(app.window, p.tr(label::startupError), p.tr(label::title), MB_ICONWARNING);
@@ -525,12 +705,12 @@ void menu(int i) {
     case Filter:
         act({Action::filter});
         return;
-    case Raise:
-        p.raise = !p.raise;
-        p.selected = -1;
-        p.first = 0;
-        p.sync();
-        break;
+    case Planning:
+        act({Action::planning, i});
+        return;
+    case Pin:
+        act({Action::pin, i});
+        return;
     case Arrows:
         p.showArrows = !p.showArrows;
         p.hot = {};
@@ -555,9 +735,12 @@ void menu(int i) {
     case Licenses:
         showLicenses(app.window, p);
         return;
-    case Folder:
-        ShellExecuteW(nullptr, L"open", app.ini.parent_path().c_str(), nullptr, nullptr, SW_SHOW);
+    case Folder: {
+        auto dir = app.store.path.parent_path();
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(app.window, L"open", dir.c_str(), nullptr, nullptr, SW_SHOW)) <= 32)
+            MessageBoxW(app.window, dir.c_str(), p.tr(label::folderError), MB_ICONWARNING);
         return;
+    }
     case Reload:
         reload();
         return;
@@ -581,6 +764,10 @@ void keyDown(WPARAM key) {
     int i = p.selected;
     if (ctrl && key == 'N')
         beginEdit(-1);
+    else if (ctrl && key == VK_TAB)
+        act({GetKeyState(VK_SHIFT) < 0 ? Action::previous : Action::next});
+    else if (ctrl && key == 'P' && i >= 0)
+        act({Action::planning, i});
     else if (ctrl && key == 'Z')
         act({Action::restore});
     else if (key == VK_F1)
@@ -690,11 +877,21 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if ((wp & 0xfff0) == SC_MINIMIZE || (wp & 0xfff0) == SC_MAXIMIZE)
             return 0;
         break;
+    case WM_ENTERMENULOOP:
+    case WM_EXITMENULOOP:
+        app.menuOpen = msg == WM_ENTERMENULOOP;
+        break;
     case WM_TIMER:
         if (wp == 1)
             attach();
         if (wp == 2)
             dragScroll();
+        return 0;
+    case WM_HOTKEY:
+        if (app.registeredKey && wp == app.registeredKey) quickAdd();
+        return 0;
+    case kQuickAdd:
+        quickAdd();
         return 0;
     case kReload:
         reload();
@@ -829,6 +1026,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        applyHotkey(0);
         tray(NIM_DELETE);
         PostQuitMessage(0);
         return 0;
@@ -836,9 +1034,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-int run(HINSTANCE instance, PWSTR args) {
+int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
     app.instance = instance;
-    std::wstring cmd = args;
     // Alternate storage for portable use and isolated UI tests.
     fs::path dir;
     bool custom = cmd.rfind(L"--data ", 0) == 0;
@@ -857,7 +1054,8 @@ int run(HINSTANCE instance, PWSTR args) {
     fs::path legacy;
     if (!custom && !fs::exists(app.store.path))
         legacy = legacyDirectory();
-    p.board = app.store.open(legacy);
+    app.store.defaultName = p.tr(label::defaultWorkspace);
+    p.spaces = app.store.open(legacy);
     loadSettings();
 
     WNDCLASSEXW wc{};
@@ -882,8 +1080,11 @@ int run(HINSTANCE instance, PWSTR args) {
     layout();
     if (!draw())
         return 1;
-    ShowWindow(app.window, SW_SHOWNOACTIVATE);
+    if (!quick) ShowWindow(app.window, SW_SHOWNOACTIVATE);
     tray(NIM_ADD);
+    if (p.quickEnabled && !applyHotkey(p.quickKey))
+        MessageBoxW(app.window, p.tr(label::keyError), p.tr(label::quickAdd), MB_ICONWARNING);
+    if (quick) quickAdd();
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -895,12 +1096,29 @@ int run(HINSTANCE instance, PWSTR args) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    auto cmd = trim(args);
+    // Accept --quick-add on either side of the existing --data argument.
+    const std::wstring flag = L"--quick-add";
+    bool quick = false;
+    if (cmd == flag || cmd.rfind(flag + L" ", 0) == 0) {
+        quick = true;
+        cmd = trim(cmd.substr(flag.size()));
+    } else if (cmd.size() > flag.size() && cmd.rfind(L" " + flag) == cmd.size() - flag.size() - 1) {
+        quick = true;
+        cmd = trim(cmd.substr(0, cmd.size() - flag.size()));
+    }
     HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\DesktopTodoBoard.SingleInstance");
     if (!lock)
         return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (auto hwnd = FindWindowW(kClass, nullptr))
-            PostMessageW(hwnd, kReload, wcscmp(args, L"--reload") != 0, 0);
+        if (auto hwnd = FindWindowW(kClass, nullptr)) {
+            if (quick) {
+                DWORD pid{};
+                GetWindowThreadProcessId(hwnd, &pid);
+                AllowSetForegroundWindow(pid);
+                PostMessageW(hwnd, kQuickAdd, 0, 0);
+            } else PostMessageW(hwnd, kReload, cmd != L"--reload", 0);
+        }
         CloseHandle(lock);
         return 0;
     }
@@ -908,12 +1126,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     ULONG_PTR token{};
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
         return 1;
-    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES | ICC_HOTKEY_CLASS};
     InitCommonControlsEx(&controls);
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 1;
     try {
-        result = run(instance, args);
+        result = run(instance, cmd, quick);
     } catch (const std::exception &) {
         MessageBoxW(nullptr,
                     p.tr(label::openError),

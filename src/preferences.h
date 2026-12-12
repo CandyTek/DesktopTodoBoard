@@ -1,5 +1,6 @@
 #pragma once
 #include "labels.h"
+#include "store.h"
 #include <filesystem>
 
 struct Theme {
@@ -13,6 +14,12 @@ struct Theme {
 struct Preferences {
     Theme theme;
     Language language = Language::system;
+    static constexpr int defaultCollapsed = 1 << int(Group::completed);
+    int collapsed = defaultCollapsed;
+    bool folded(Group group) const { return (collapsed & (1 << int(group))) != 0; }
+    void toggleFold(Group group) { collapsed ^= 1 << int(group); }
+    WORD quickKey = 0; // HKM_GETHOTKEY format
+    bool quickEnabled = false;
     LPCWSTR tr(const label::Text &text) const { return text.get(language); }
     void loadPreferences(const std::filesystem::path &ini);
     bool savePreferences(const std::filesystem::path &ini) const;

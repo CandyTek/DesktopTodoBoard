@@ -4,23 +4,34 @@
 
 void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs);
 
-enum class Action { none, header, more, add, filter, restore, grip, row, check, up, down, edit, remove };
+enum class Action { none, header, more, add, filter, restore, grip, row, check, up, down, edit, remove,
+                    section, pin, planning, previous, workspace, next };
 struct Hit {
     Action action = Action::none;
     int index = -1; // index into visible rows
-    bool operator==(Hit other) const { return action == other.action && index == other.index; }
+    Group group = Group::inProgress;
+    bool operator==(Hit other) const { return action == other.action && index == other.index && group == other.group; }
+};
+struct Section {
+    Group group;
+    int offset, count;
 };
 struct Panel : Preferences {
-    Board board;
+    Workspaces spaces;
+    Board &board() { return spaces.current(); }
+    const Board &board() const { return spaces.current(); }
     std::vector<int> rows;
-    std::vector<int> offsets{0}; // cumulative display lines, including an end sentinel
-    int lines() const { return offsets.back(); }
+    std::vector<Section> sections;
+    std::vector<int> starts, ends; // task line ranges, excluding section headers
+    int totalLines = 0;
+    int lines() const { return totalLines; }
     int rowAt(int offset) const;
-    int rowY(int i) const { return top() + (offsets[i] - first) * line(); }
+    int taskStart(int i) const { return starts[i]; }
+    int rowY(int i) const { return top() + (taskStart(i) - first) * line(); }
     int first = 0, selected = -1, dragging = -1, target = -1;
     Hit hot;
     int width = 1000, capacity = 24;
-    bool hideDone = false, raise = true, locked = false, compact = false;
+    bool locked = false, compact = false;
     bool showArrows = false, showEdit = false, confirmDelete = true;
     int buttons() const { return 1 + showEdit + 2 * showArrows; }
     Action button(int slot, int row) const;
@@ -32,7 +43,12 @@ struct Panel : Preferences {
     int shown() const;
     int bottom() const;
     int height() const { return bottom() + 63; }
+    bool narrow() const { return width < 520; }
+    int spinnerWidth() const;
+    int spinnerLeft() const { return (width - spinnerWidth()) / 2; }
+    static constexpr int arrowWidth = 32;
     void sync();
+    void toggleSection(Group group);
     void reveal(int i);
     Hit hit(int x, int y) const;
     void paint(void *pixels, int w, int h, float scale) const;

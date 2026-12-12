@@ -69,6 +69,87 @@ INT_PTR CALLBACK AboutProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
     return TRUE;
 }
 
+struct HotkeyDialog {
+    Preferences &prefs;
+    bool (*apply)(WORD);
+};
+
+INT_PTR CALLBACK HotkeyProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lp);
+        auto &prefs = reinterpret_cast<HotkeyDialog *>(lp)->prefs;
+        SetWindowTextW(dialog, prefs.tr(label::hotkey));
+        SetDlgItemTextW(dialog, IDC_ENABLE_KEY, prefs.tr(label::enableKey));
+        SetDlgItemTextW(dialog, IDC_CLEAR_KEY, prefs.tr(label::clear));
+        SetDlgItemTextW(dialog, IDC_KEY_HINT, prefs.tr(label::keyHint));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::ok));
+        SetDlgItemTextW(dialog, IDCANCEL, prefs.tr(label::cancel));
+        CheckDlgButton(dialog, IDC_ENABLE_KEY, prefs.quickEnabled ? BST_CHECKED : BST_UNCHECKED);
+        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, prefs.quickKey, 0);
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    int id = LOWORD(wp);
+    if (id == IDC_CLEAR_KEY) {
+        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, 0, 0);
+        CheckDlgButton(dialog, IDC_ENABLE_KEY, BST_UNCHECKED);
+        SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
+        return TRUE;
+    }
+    if (id == IDOK) {
+        auto &state = *reinterpret_cast<HotkeyDialog *>(GetWindowLongPtrW(dialog, DWLP_USER));
+        WORD key = WORD(SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0));
+        bool enabled = IsDlgButtonChecked(dialog, IDC_ENABLE_KEY) == BST_CHECKED;
+        if ((enabled && !key) || !state.apply(enabled ? key : 0)) {
+            MessageBoxW(dialog, state.prefs.tr(label::keyError), state.prefs.tr(label::quickAdd), MB_ICONWARNING);
+            SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
+            return TRUE;
+        }
+        state.prefs.quickKey = key;
+        state.prefs.quickEnabled = enabled;
+    } else if (id != IDCANCEL) return FALSE;
+    EndDialog(dialog, id);
+    return TRUE;
+}
+
+struct WorkspaceDialog {
+    const Preferences &prefs;
+    Workspaces &spaces;
+    bool create;
+};
+
+INT_PTR CALLBACK WorkspaceProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lp);
+        auto &state = *reinterpret_cast<WorkspaceDialog *>(lp);
+        auto &prefs = state.prefs;
+        SetWindowTextW(dialog, prefs.tr(state.create ? label::newWorkspace : label::renameWorkspace));
+        SetDlgItemTextW(dialog, IDC_NAME_LABEL, prefs.tr(label::workspaceName));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::ok));
+        SetDlgItemTextW(dialog, IDCANCEL, prefs.tr(label::cancel));
+        if (!state.create)
+            SetDlgItemTextW(dialog, IDC_NAME, state.spaces.current().name.c_str());
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    int id = LOWORD(wp);
+    if (id == IDOK) {
+        auto &state = *reinterpret_cast<WorkspaceDialog *>(GetWindowLongPtrW(dialog, DWLP_USER));
+        HWND input = GetDlgItem(dialog, IDC_NAME);
+        int len = GetWindowTextLengthW(input);
+        std::wstring name(size_t(len) + 1, 0);
+        name.resize(GetWindowTextW(input, name.data(), len + 1));
+        if (!state.spaces.setName(name, state.create)) {
+            MessageBoxW(dialog, state.prefs.tr(label::invalidName), state.prefs.tr(label::workspaceName),
+                        MB_ICONWARNING);
+            SetFocus(input);
+            return TRUE;
+        }
+    } else if (id != IDCANCEL) return FALSE;
+    EndDialog(dialog, id);
+    return TRUE;
+}
+
 struct ThemeDialog {
     Preferences &prefs;
     void (*preview)();
@@ -185,6 +266,18 @@ INT_PTR CALLBACK ThemeProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
     return TRUE;
 }
 } // namespace
+
+bool editHotkey(HWND owner, Preferences &prefs, bool (*apply)(WORD)) {
+    HotkeyDialog state{prefs, apply};
+    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_HOTKEY), owner, HotkeyProc,
+                           reinterpret_cast<LPARAM>(&state)) == IDOK;
+}
+
+bool editWorkspace(HWND owner, const Preferences &prefs, Workspaces &spaces, bool create) {
+    WorkspaceDialog state{prefs, spaces, create};
+    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_WORKSPACE), owner, WorkspaceProc,
+                           reinterpret_cast<LPARAM>(&state)) == IDOK;
+}
 
 void showLicenses(HWND owner, const Preferences &prefs) {
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_LICENSE), owner, LicenseProc,

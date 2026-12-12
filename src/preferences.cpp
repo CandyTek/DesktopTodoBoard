@@ -23,6 +23,11 @@ void Preferences::loadPreferences(const path &ini) {
     theme.opacity = std::clamp(get(L"Opacity", defaults.opacity), 1, 255);
     int value = get(L"Language", 0);
     language = value >= 0 && value <= int(Language::english) ? Language(value) : Language::system;
+    collapsed = get(L"Collapsed", defaultCollapsed);
+    if (collapsed < 0 || collapsed >= (1 << std::size(groups))) collapsed = defaultCollapsed;
+    int key = get(L"QuickKey", 0);
+    quickKey = key > 0 && key <= 0xffff ? WORD(key) : 0;
+    quickEnabled = quickKey && get(L"QuickEnabled", 0) != 0;
 }
 
 bool Preferences::savePreferences(const path &ini) const {
@@ -31,7 +36,8 @@ bool Preferences::savePreferences(const path &ini) const {
     };
     return put(L"Background", theme.background) && put(L"Foreground", theme.foreground) &&
            put(L"Accent", theme.accent) && put(L"Font", theme.font) && put(L"Opacity", theme.opacity) &&
-           put(L"Language", int(language));
+           put(L"Language", int(language)) && put(L"Collapsed", collapsed) &&
+           put(L"QuickKey", quickKey) && put(L"QuickEnabled", quickEnabled);
 }
 
 path startupShortcut() {

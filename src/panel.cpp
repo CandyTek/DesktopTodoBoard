@@ -9,23 +9,51 @@ int Panel::shown() const {
     return std::min(capacity, lines());
 }
 int Panel::rowAt(int offset) const {
-    return int(std::upper_bound(offsets.begin(), offsets.end(), offset) - offsets.begin()) - 1;
+    int i = int(std::upper_bound(ends.begin(), ends.end(), offset) - ends.begin());
+    return i < count() && starts[i] <= offset ? i : -1;
 }
 int Panel::bottom() const {
-    return top() + (count() ? shown() * line() : 112) + 8;
+    return top() + (lines() ? shown() * line() : 112) + 8;
 }
 void Panel::sync() {
-    rows = board.visible(hideDone);
-    if (raise && !hideDone)
-        std::stable_partition(rows.begin(), rows.end(), [&](int i) { return board.tasks[i].done; });
-    offsets.assign(1, 0);
-    for (int id : rows) {
-        const auto &s = board.tasks[id].text;
-        offsets.push_back(lines() + 1 + int(std::count(s.begin(), s.end(), L'\n')));
+    rows.clear();
+    starts.clear();
+    ends.clear();
+    sections.clear();
+    totalLines = 0;
+    const auto &tasks = board().tasks;
+    for (auto group : groups) {
+        Section section{group, totalLines, 0};
+        for (int i = 0; i < int(tasks.size()); ++i) {
+            if (tasks[i].group() != group) continue;
+            if (!section.count) ++totalLines;
+            ++section.count;
+            if (folded(group)) continue;
+            rows.push_back(i);
+            starts.push_back(totalLines);
+            const auto &s = tasks[i].text;
+            totalLines += 1 + int(std::count(s.begin(), s.end(), L'\n'));
+            ends.push_back(totalLines);
+        }
+        if (section.count) sections.push_back(section);
     }
     first = std::clamp(first, 0, lines() - shown());
     selected = std::clamp(selected, -1, count() - 1);
     hot = {};
+}
+void Panel::toggleSection(Group group) {
+    toggleFold(group);
+    selected = -1;
+    sync();
+    // When the header is at the viewport edge, bring the first task into view too.
+    if (folded(group)) return;
+    for (const auto &section : sections) {
+        if (section.group != group) continue;
+        if (section.offset < first || section.offset >= first + shown())
+            first = std::min(section.offset, lines() - shown());
+        if (section.offset + 1 >= first + shown()) ++first;
+        break;
+    }
 }
 void Panel::reveal(int i) {
     selected = std::clamp(i, 0, std::max(count() - 1, 0));
@@ -33,7 +61,9 @@ void Panel::reveal(int i) {
         selected = -1;
         return;
     }
-    first = std::min(offsets[selected], std::max(first, offsets[selected + 1] - capacity));
+    int start = starts[selected];
+    if (!sameGroup(selected - 1, selected) && ends[selected] - start < capacity) --start;
+    first = std::min(start, std::max(first, ends[selected] - capacity));
 }
 int Panel::rowOf(int task) const {
     auto it = std::find(rows.begin(), rows.end(), task);
@@ -41,7 +71,10 @@ int Panel::rowOf(int task) const {
 }
 bool Panel::sameGroup(int a, int b) const {
     return a >= 0 && b >= 0 && a < count() && b < count() &&
-           (!raise || board.tasks[rows[a]].done == board.tasks[rows[b]].done);
+           board().tasks[rows[a]].group() == board().tasks[rows[b]].group();
+}
+int Panel::spinnerWidth() const {
+    return std::min(222, width - (narrow() ? 150 : 310));
 }
 // Slots run from the right edge inward, shared by drawing and hit testing.
 Action Panel::button(int slot, int row) const {
@@ -58,19 +91,26 @@ Hit Panel::hit(int x, int y) const {
     if (y >= bottom()) {
         if (!locked && x > width - 22 && y > height() - 22)
             return {Action::grip};
-        if (x < 163)
+        if (x < (narrow() ? 60 : 145))
             return {Action::add};
+        int dx = x - spinnerLeft();
+        if (dx >= 0 && dx < spinnerWidth() && y >= bottom()+11 && y < bottom()+49) {
+            if (dx < arrowWidth) return {Action::previous};
+            if (dx >= spinnerWidth() - arrowWidth) return {Action::next};
+            return {Action::workspace};
+        }
         if (x >= width - 64)
             return {Action::restore};
-        if (x >= width - 190)
-            return {Action::filter};
         return {Action::header};
     }
     int offset = first + (y - top()) / line();
     if (offset >= first + shown())
-        return {count() ? Action::header : Action::add};
+        return {lines() ? Action::header : Action::add};
+    for (auto &section : sections)
+        if (section.offset == offset) return {Action::section, -1, section.group};
     int i = rowAt(offset);
-    if (offset > std::max(first, offsets[i])) return {Action::row, i};
+    if (i < 0) return {};
+    if (offset > std::max(first, taskStart(i))) return {Action::row, i};
     if (x < 60)
         return {Action::check, i};
     if (x >= width - 14 - 33 * buttons() && x < width - 14)
@@ -118,9 +158,10 @@ struct Canvas {
         g.DrawLine(&pen, x, y, u, v);
     }
     void text(const std::wstring &s, float x, float cy, float w, float size, ARGB c, bool bold = false,
-              StringAlignment align = StringAlignmentNear) {
-        Font f(&face, size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
-        Font fallback(L"Segoe UI", size, bold ? FontStyleBold : FontStyleRegular, UnitPixel);
+              StringAlignment align = StringAlignmentNear, bool strike = false) {
+        int style = (bold ? FontStyleBold : FontStyleRegular) | (strike ? FontStyleStrikeout : 0);
+        Font f(&face, size, style, UnitPixel);
+        Font fallback(L"Segoe UI", size, style, UnitPixel);
         SolidBrush brush(c);
         StringFormat fmt(StringFormat::GenericTypographic());
         fmt.SetAlignment(align);
@@ -166,11 +207,6 @@ struct Canvas {
             g.DrawArc(&p, x - 3, y - 4, 11.f, 11.f, -90.f, 180.f);
             line(x - 5, y + 7, x + 2, y + 7, c);
             break;
-        case Action::filter:
-            g.DrawBezier(&p, x - 9, y, x - 4, y - 8, x + 4, y - 8, x + 9, y);
-            g.DrawBezier(&p, x - 9, y, x - 4, y + 8, x + 4, y + 8, x + 9, y);
-            g.DrawEllipse(&p, x - 2, y - 2, 4.f, 4.f);
-            break;
         default:
             break;
         }
@@ -198,6 +234,7 @@ void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs) {
 }
 
 void Panel::paint(void *pixels, int w, int h, float scale) const {
+    const auto &current = board();
     Bitmap surface(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(pixels));
     Canvas c(surface, scale);
     const float W = float(width), H = float(height()), foot = float(bottom());
@@ -211,8 +248,8 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
         c.box(22, 18, 26, 26, 8, accent);
         c.check(35, 31, 1.12f, check);
         c.text(tr(label::list), 61, 31, 145, 21, ink, true);
-        int done = int(std::count_if(board.tasks.begin(), board.tasks.end(), [](auto &t) { return t.done; }));
-        int total = int(board.tasks.size());
+        int done = int(std::count_if(current.tasks.begin(), current.tasks.end(), [](auto &t) { return t.done; }));
+        int total = int(current.tasks.size());
         std::wstring counter = std::to_wstring(done) + L" / " + std::to_wstring(total);
         c.text(counter, W - 155, 31, 85, 15, muted, true, StringAlignmentFar);
         if (W >= 490 && total) {
@@ -225,15 +262,35 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
         c.icon(Action::more, W - 34, 31, ink);
         c.line(22, 57, W - 22, 57, tint(theme.foreground, 0x29), 1);
     }
-    if (!count()) {
-        c.text(tr(board.tasks.empty() ? label::empty : label::allDone), 0, top() + 41.f, W, 20, ink, true,
+    if (!lines()) {
+        c.text(tr(label::empty), 0, top() + 41.f, W, 20, ink, true,
                StringAlignmentCenter);
         c.text(tr(label::addHint), 0, top() + 76.f, W, 15, accent, false, StringAlignmentCenter);
     }
-    for (int i = rowAt(first); i < count() && offsets[i] < first + shown(); ++i) {
-        const auto &t = board.tasks[rows[i]];
-        int start = std::max(first, offsets[i]);
-        int end = std::min(first + shown(), offsets[i+1]);
+    for (const auto &section : sections) {
+        if (section.offset < first || section.offset >= first + shown()) continue;
+        auto group = section.group;
+        float y = top() + (section.offset - first + .5f) * line();
+        constexpr label::Text titles[] = {label::pinned, label::inProgress, label::unplanned, label::completed};
+        bool hover = hot == Hit{Action::section, -1, group};
+        auto color = hover || group == Group::inProgress || group == Group::pinned ? accent : muted;
+        if (hover)
+            c.box(11, y - line()/2.f + 1, W - 22, line() - 2.f, 9, tint(theme.foreground, 0x19));
+        if (folded(group)) {
+            c.line(32, y - 5, 37, y, color);
+            c.line(37, y, 32, y + 5, color);
+        } else c.icon(Action::down, 35, y, color);
+        c.text(tr(titles[int(group)]), 54, y, 100, 15, color, true);
+        c.line(160, y, W - 76, y, tint(theme.foreground, 40), 1);
+        c.text(std::to_wstring(section.count), W - 74, y, 51, 14, color, true, StringAlignmentFar);
+    }
+    int begin = int(std::upper_bound(ends.begin(), ends.end(), first) - ends.begin());
+    for (int i = begin; i < count() && starts[i] < first + shown(); ++i) {
+        const auto &t = current.tasks[rows[i]];
+        int taskLine = taskStart(i);
+        int start = std::max(first, taskLine);
+        int end = std::min(first + shown(), ends[i]);
+        if (start >= end) continue;
         float cy = float(top() + (start - first) * line() + line() / 2);
         bool active = hot.index == i || selected == i;
         if (active)
@@ -245,15 +302,18 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
             c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? accent : tint(theme.accent, 185));
             c.check(35, cy, r / 11, check);
         } else
-            c.box(35 - r, cy - r, 2 * r, 2 * r, 5, over ? accent : tint(theme.foreground, 220), 2.1f);
+            c.box(35 - r, cy - r, 2 * r, 2 * r, 5,
+                  over ? accent : tint(theme.foreground, t.group() == Group::unplanned ? 134 : 220), 2.1f);
         size_t pos = 0;
-        for (int n = offsets[i]; n < end; ++n) {
+        for (int n = taskLine; n < end; ++n) {
             auto stop = t.text.find(L'\n', pos);
             if (n >= start) {
                 auto part = t.text.substr(pos, stop - pos);
                 if (!part.empty() && part.back() == L'\r') part.pop_back();
                 c.text(part, 62, cy + (n-start)*line(), W - (active && n==start ? 83 + 33 * buttons() : 88),
-                       float(font), t.done ? tint(theme.foreground, 124) : ink, true);
+                       float(font), t.done ? tint(theme.foreground, 124) :
+                                    t.group() == Group::unplanned ? tint(theme.foreground, 158) : ink,
+                       true, StringAlignmentNear, t.done);
             }
             pos = stop + 1;
         }
@@ -281,22 +341,30 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
     c.line(22, foot, W - 22, foot, tint(theme.foreground, 0x29), 1);
     float y = foot + 30;
     if (hot.action == Action::add)
-        c.box(13, y - 19, 141, 38, 10, tint(theme.accent, 0x21));
+        c.box(13, y - 19, narrow() ? 44.f : 130.f, 38, 10, tint(theme.accent, 0x21));
     c.line(27, y, 43, y, accent, 2.5f);
     c.line(35, y - 8, 35, y + 8, accent, 2.5f);
-    c.text(tr(label::add), 58, y, 98, 17, accent, true);
-    if (W > 485) {
+    if (!narrow()) c.text(tr(label::add), 58, y, 86, 17, accent, true);
+    if (spinnerLeft() > 220) {
         c.box(145, y - 11, 62, 22, 5, tint(theme.foreground, 0x49), 1);
         c.text(L"Ctrl + N", 145, y, 62, 13, muted, false, StringAlignmentCenter);
     }
-    ARGB fc = hideDone || hot.action == Action::filter ? accent : muted;
-    c.icon(Action::filter, W - 169, y, fc);
-    if (hideDone)
-        c.line(W - 177, y + 8, W - 161, y - 8, accent);
-    c.text(tr(hideDone ? label::show : label::hide), W - 150, y, 90, 15, fc);
-    c.line(W - 61, y - 8, W - 61, y + 8, tint(theme.foreground, 0x42), 1);
+    float left = float(spinnerLeft()), right = left + spinnerWidth();
+    c.box(left, y - 19, right - left, 38, 10, tint(theme.foreground, 18));
+    c.box(left, y - 19, right - left, 38, 10, tint(theme.foreground, 48), 1);
+    for (auto action : {Action::previous, Action::next}) {
+        float sign = action == Action::previous ? -1.f : 1.f;
+        float x = (sign < 0 ? left : right) - sign * arrowWidth / 2;
+        auto color = spaces.size() == 1 ? dim : hot.action == action ? accent : muted;
+        c.line(x - 2 * sign, y - 5, x + 3 * sign, y, color);
+        c.line(x - 2 * sign, y + 5, x + 3 * sign, y, color);
+    }
+    auto nameColor = hot.action == Action::workspace ? accent : ink;
+    c.text(current.name, left + arrowWidth, y, right - left - 2 * arrowWidth - 17, 15, nameColor, true,
+           StringAlignmentCenter);
+    c.icon(Action::down, right - arrowWidth - 9, y, nameColor);
     c.icon(Action::restore, W - 35, y,
-           board.trash.empty() ? dim : (hot.action == Action::restore ? accent : muted));
+           current.trash.empty() ? dim : (hot.action == Action::restore ? accent : muted));
     if (!locked)
         for (float d : {8.f, 13.f})
             c.line(W - 10 - d, H - 10, W - 10, H - 10 - d, tint(theme.foreground, 0x55), 1.3f);
