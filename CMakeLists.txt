@@ -1,20 +1,26 @@
 cmake_minimum_required(VERSION 3.20)
-project(LightSticker LANGUAGES CXX)
-
+project(DesktopTodoBoard LANGUAGES CXX)
 if(NOT WIN32)
-    message(FATAL_ERROR "LightSticker targets Windows only.")
+    message(FATAL_ERROR "DesktopTodoBoard targets Windows only.")
 endif()
 
-add_executable(LightSticker WIN32
-    src/main.cpp
-)
-
-target_compile_features(LightSticker PRIVATE cxx_std_17)
-target_compile_definitions(LightSticker PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 if(MSVC)
-    target_compile_options(LightSticker PRIVATE /W4)
-    target_compile_options(LightSticker PRIVATE $<$<CONFIG:Release>:/O2>)
+    add_compile_options(/utf-8 /W4 /permissive- /EHsc)
 endif()
 
-target_link_libraries(LightSticker PRIVATE user32 gdi32 shell32 ole32)
+add_library(board STATIC src/store.cpp src/panel.cpp)
+target_link_libraries(board PUBLIC user32 gdi32 gdiplus shell32 ole32)
+target_include_directories(board PUBLIC src)
+add_executable(DesktopTodoBoard WIN32 src/main.cpp src/app.rc)
+target_link_libraries(DesktopTodoBoard PRIVATE board comctl32 imm32 shcore)
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(BoardTests tests/tests.cpp)
+    target_link_libraries(BoardTests PRIVATE board)
+    add_test(NAME BoardTests COMMAND BoardTests)
+endif()
+install(TARGETS DesktopTodoBoard RUNTIME DESTINATION .)
+install(FILES LICENSE LICENSE-DeskNote README.md preview.png DESTINATION .)

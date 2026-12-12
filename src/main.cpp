@@ -1,948 +1,902 @@
-#include <windows.h>
+// Adapted from LightSticker (LICENSE). Desktop ownership follows DeskNote
+// (LICENSE-DeskNote). Keep the panel above the wallpaper and below apps.
+#include "panel.h"
 #include <windowsx.h>
 #include <shellapi.h>
-#include <shlobj.h>
-
+#include <shellscalingapi.h>
+#include <commctrl.h>
+#include <objidl.h>
+#include <gdiplus.h>
 #include <algorithm>
-#include <array>
-#include <string>
-#include <vector>
+#include <cmath>
+#include <utility>
+
+#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' " \
+                        "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
+constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
+constexpr wchar_t kTitle[] = L"桌面待办";
+constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3;
+const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
-constexpr wchar_t kWindowClassName[] = L"LightStickerMainWindow";
-constexpr wchar_t kGeneralSection[] = L"General";
-constexpr wchar_t kLegacySection[] = L"Sticker";
-constexpr UINT kMsgEndEdit = WM_APP + 1;
-constexpr int kResizeBorder = 8;
-constexpr COLORREF kTransparentKeyColor = RGB(1, 2, 3);
-constexpr UINT kMaxStickerCount = 1024;
+struct Application {
+    Panel panel;
+    Store store;
+    fs::path ini;
+    HWND window{}, editor{}, edit{};
+    HFONT font{};
+    HBRUSH editBrush{};
+    HINSTANCE instance{};
+    int editing = -1, maxRows = 24, dpi = 96, wheel = 0;
+    POINT pos{}, anchor{}, start{};
+    Hit pressed;
+    int anchorWidth{}, anchorHeight{};
+    bool composing = false, finishing = false, moving = false;
+    int px(int value) const { return MulDiv(value, dpi, 96); }
+    int dip(int value) const { return MulDiv(value, 96, dpi); }
+} app;
+Panel &p = app.panel;
 
-constexpr UINT kMenuEditId = 1001;
-constexpr UINT kMenuExitId = 1002;
-constexpr UINT kMenuNewId = 1003;
-constexpr UINT kMenuDuplicateId = 1004;
-constexpr UINT kMenuDeleteId = 1005;
-constexpr UINT kMenuLockToggleId = 1006;
-
-constexpr UINT kMenuThemeDefaultId = 1101;
-constexpr UINT kMenuThemeMikuId = 1102;
-constexpr UINT kMenuThemeTransparentId = 1103;
-
-constexpr UINT kMenuFontDefaultId = 1201;
-constexpr UINT kMenuFontConsolasId = 1202;
-
-constexpr UINT kMenuSizeSmallId = 1301;
-constexpr UINT kMenuSizeMediumId = 1302;
-constexpr UINT kMenuSizeLargeId = 1303;
-
-enum class Theme : int {
-    Default = 0,
-    Miku = 1,
-    Transparent = 2,
-};
-
-enum class FontChoice : int {
-    Default = 0,
-    Consolas = 1,
-};
-
-enum class FontSize : int {
-    Small = 0,
-    Medium = 1,
-    Large = 2,
-};
-
-constexpr int kMaxFontSizeIndex = static_cast<int>(FontSize::Large);
-
-struct StickerState {
-    HWND hwnd = nullptr;
-    HWND edit = nullptr;
-    WNDPROC editOrigProc = nullptr;
-    HFONT font = nullptr;
-
-    std::wstring text = L"Double-click to edit";
-    int x = 120;
-    int y = 120;
-    int w = 320;
-    int h = 200;
-
-    Theme theme = Theme::Default;
-    FontChoice fontChoice = FontChoice::Default;
-    FontSize fontSize = FontSize::Medium;
-    bool locked = false;
-};
-
-struct AppState {
-    std::wstring iniPath;
-    std::vector<StickerState> stickers;
-    HWND workerw = nullptr;
-    bool exiting = false;
-};
-
-AppState g_app;
-
-std::wstring EscapeIniValue(const std::wstring& value) {
-    std::wstring escaped;
-    escaped.reserve(value.size() * 2);
-    for (wchar_t ch : value) {
-        if (ch == L'\\') {
-            escaped += L"\\\\";
-        } else if (ch == L'\n') {
-            escaped += L"\\n";
-        } else if (ch != L'\r') {
-            escaped.push_back(ch);
-        }
-    }
-    return escaped;
+void tray(DWORD op) {
+    NOTIFYICONDATAW n{};
+    n.cbSize = sizeof(n);
+    n.uID = 1;
+    n.hWnd = app.window;
+    n.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON;
+    n.uCallbackMessage = kTray;
+    n.hIcon = LoadIconW(app.instance, MAKEINTRESOURCEW(1));
+    wcscpy_s(n.szTip, L"桌面待办 · 右键打开菜单");
+    Shell_NotifyIconW(op, &n);
 }
 
-std::wstring UnescapeIniValue(const std::wstring& value) {
-    std::wstring unescaped;
-    unescaped.reserve(value.size());
-    for (size_t i = 0; i < value.size(); ++i) {
-        if (value[i] == L'\\' && (i + 1) < value.size()) {
-            const wchar_t next = value[i + 1];
-            if (next == L'\\') {
-                unescaped.push_back(L'\\');
-                ++i;
-                continue;
-            }
-            if (next == L'n') {
-                unescaped.push_back(L'\n');
-                ++i;
-                continue;
-            }
-        }
-        unescaped.push_back(value[i]);
+void attach() {
+    HWND shell = FindWindowW(L"Progman", nullptr);
+    if (!shell) {
+        SetTimer(app.window, 1, 2000, nullptr);
+        return;
     }
-    return unescaped;
+    KillTimer(app.window, 1);
+    SetWindowLongPtrW(app.window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shell));
+    SetWindowPos(app.window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
-std::wstring GetModuleDirectory() {
-    wchar_t modulePath[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
-    std::wstring path(modulePath);
-    const size_t slashPos = path.find_last_of(L"\\/");
-    if (slashPos != std::wstring::npos) {
-        path.resize(slashPos);
-    }
-    return path;
+void saveSettings() {
+    auto put = [](LPCWSTR key, int n) {
+        WritePrivateProfileStringW(L"Panel", key, std::to_wstring(n).c_str(), app.ini.c_str());
+    };
+    put(L"X", app.pos.x);
+    put(L"Y", app.pos.y);
+    put(L"Width", p.width);
+    put(L"Rows", app.maxRows);
+    put(L"Font", p.font);
+    put(L"Opacity", p.opacity);
+    put(L"Locked", p.locked);
+    put(L"Compact", p.compact);
+    put(L"HideDone", p.hideDone);
+    put(L"Raise", p.raise);
+    put(L"ShowArrows", p.showArrows);
+    put(L"ShowEdit", p.showEdit);
+    put(L"ConfirmDelete", p.confirmDelete);
 }
 
-bool EnsureDirectoryExists(const std::wstring& dir) {
-    if (dir.empty()) {
+RECT workArea(POINT pos) {
+    HMONITOR monitor = MonitorFromPoint(pos, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(monitor, &info);
+    UINT x = 96, y = 96;
+    if (SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y)))
+        app.dpi = int(x);
+    return info.rcWork;
+}
+
+void loadSettings(bool reset = false) {
+    auto get = [reset](LPCWSTR key, int fallback) {
+        return reset ? fallback : int(GetPrivateProfileIntW(L"Panel", key, fallback, app.ini.c_str()));
+    };
+    const RECT area = workArea({0, 0});
+    p.width = std::clamp(get(L"Width", 1000), 360, 3000);
+    p.font = std::clamp(get(L"Font", 26), 14, 36);
+    p.opacity = std::clamp(get(L"Opacity", 190), 70, 255);
+    p.locked = get(L"Locked", 0) != 0;
+    p.compact = get(L"Compact", 0) != 0;
+    p.hideDone = get(L"HideDone", 0) != 0;
+    p.raise = get(L"Raise", 1) != 0;
+    p.showArrows = get(L"ShowArrows", 0) != 0;
+    p.showEdit = get(L"ShowEdit", 0) != 0;
+    p.confirmDelete = get(L"ConfirmDelete", 1) != 0;
+    app.maxRows = std::clamp(get(L"Rows", 24), 2, 120);
+    app.pos = {get(L"X", std::max<int>(area.left, area.right - app.px(p.width + 25))),
+               get(L"Y", area.top + app.px(27))};
+    p.sync();
+}
+
+// Repaint only on changes. The compositor retains the finished pixels.
+void redraw() {
+    InvalidateRect(app.window, nullptr, FALSE);
+}
+
+void layout() {
+    auto area = workArea(app.pos);
+    p.width = std::min(p.width, std::max(360, app.dip(area.right - area.left)));
+    p.capacity = std::clamp((app.dip(area.bottom - area.top) - p.top() - 72) / p.line(), 1, app.maxRows);
+    p.first = std::clamp(p.first, 0, p.lines() - p.shown());
+    auto &pos = app.pos;
+    pos.x = std::clamp(pos.x, area.left, std::max(area.left, area.right - app.px(p.width)));
+    pos.y = std::clamp(pos.y, area.top, std::max(area.top, area.bottom - app.px(p.height())));
+    redraw();
+}
+
+bool draw() {
+    SIZE size{app.px(p.width), app.px(p.height())};
+    BITMAPINFO info{};
+    auto &h = info.bmiHeader;
+    h.biSize = sizeof(h);
+    h.biWidth = size.cx;
+    h.biHeight = -size.cy;
+    h.biPlanes = 1;
+    h.biBitCount = 32;
+    HDC dc = CreateCompatibleDC(nullptr);
+    void *pixels = nullptr;
+    HBITMAP surface = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    bool ok = false;
+    if (surface && dc) {
+        p.paint(pixels, size.cx, size.cy, app.dpi / 96.f);
+        HGDIOBJ previous = SelectObject(dc, surface);
+        BLENDFUNCTION alpha{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        POINT origin{};
+        ok =
+            UpdateLayeredWindow(app.window, nullptr, &app.pos, &size, dc, &origin, 0, &alpha, ULW_ALPHA) != 0;
+        SelectObject(dc, previous);
+    }
+    DeleteObject(surface);
+    DeleteDC(dc);
+    return ok;
+}
+
+bool commit(Board next, int select) {
+    try {
+        app.store.save(next);
+    } catch (const std::exception &) {
+        MessageBoxW(app.editor ? app.editor : app.window,
+                    L"无法保存。请检查磁盘权限或文件是否被外部修改。\n若文件已更改，请先复制输入内容，取消编"
+                    L"辑后按 F5 重新载入。",
+                    kTitle, MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (CreateDirectoryW(dir.c_str(), nullptr)) {
+    p.board = std::move(next);
+    p.sync();
+    layout();
+    if (select >= 0)
+        p.reveal(select);
+    else
+        p.selected = -1;
+    return true;
+}
+
+void reload() {
+    if (app.edit || GetCapture() == app.window)
+        return;
+    try {
+        p.board = app.store.reload();
+        p.selected = -1;
+        p.sync();
+        layout();
+    } catch (const std::exception &) {
+        MessageBoxW(app.window, L"读取失败。请检查 board.md 的编码和清单格式，当前列表已保留。", kTitle,
+                    MB_ICONWARNING);
+    }
+}
+
+bool finishEdit(bool save) {
+    if (!app.edit)
         return true;
-    }
-    return GetLastError() == ERROR_ALREADY_EXISTS;
-}
-
-bool CanWriteFilePath(const std::wstring& path) {
-    HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
+    if (app.finishing)
         return false;
-    }
-    CloseHandle(file);
-    return true;
-}
-
-std::wstring GetFallbackIniPath() {
-    PWSTR localAppData = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &localAppData))) {
-        return std::wstring();
-    }
-
-    std::wstring dir(localAppData);
-    CoTaskMemFree(localAppData);
-    dir += L"\\LightSticker";
-    if (!EnsureDirectoryExists(dir)) {
-        return std::wstring();
-    }
-    return dir + L"\\settings.ini";
-}
-
-std::wstring GetIniPath() {
-    const std::wstring portablePath = GetModuleDirectory() + L"\\LightSticker.ini";
-    if (CanWriteFilePath(portablePath)) {
-        return portablePath;
-    }
-
-    const std::wstring fallback = GetFallbackIniPath();
-    if (!fallback.empty() && CanWriteFilePath(fallback)) {
-        return fallback;
-    }
-
-    return portablePath;
-}
-
-int ClampDimension(int value, int minimum) {
-    return std::max(value, minimum);
-}
-
-Theme ParseTheme(int value) {
-    switch (value) {
-    case 1:
-        return Theme::Miku;
-    case 2:
-        return Theme::Transparent;
-    default:
-        return Theme::Default;
-    }
-}
-
-int ToThemeInt(Theme value) {
-    return static_cast<int>(value);
-}
-
-FontChoice ParseFontChoice(int value) {
-    return value == 1 ? FontChoice::Consolas : FontChoice::Default;
-}
-
-int ToFontChoiceInt(FontChoice value) {
-    return static_cast<int>(value);
-}
-
-FontSize ParseFontSize(int value) {
-    switch (value) {
-    case 0:
-        return FontSize::Small;
-    case 2:
-        return FontSize::Large;
-    default:
-        return FontSize::Medium;
-    }
-}
-
-int ToFontSizeInt(FontSize value) {
-    return static_cast<int>(value);
-}
-
-int FontSizeToPoint(FontSize value) {
-    switch (value) {
-    case FontSize::Small:
-        return 14;
-    case FontSize::Large:
-        return 24;
-    default:
-        return 18;
-    }
-}
-
-StickerState MakeDefaultSticker() {
-    StickerState sticker;
-    return sticker;
-}
-
-std::wstring StickerSectionName(int index) {
-    return L"Sticker" + std::to_wstring(index);
-}
-
-void LoadState() {
-    g_app.iniPath = GetIniPath();
-
-    const UINT count = GetPrivateProfileIntW(kGeneralSection, L"StickerCount", 0, g_app.iniPath.c_str());
-    g_app.stickers.clear();
-
-    if (count > kMaxStickerCount) {
-        g_app.stickers.push_back(MakeDefaultSticker());
-        return;
-    }
-
-    if (count == 0) {
-        StickerState legacy = MakeDefaultSticker();
-        legacy.x = static_cast<int>(GetPrivateProfileIntW(kLegacySection, L"x", legacy.x, g_app.iniPath.c_str()));
-        legacy.y = static_cast<int>(GetPrivateProfileIntW(kLegacySection, L"y", legacy.y, g_app.iniPath.c_str()));
-        legacy.w = ClampDimension(static_cast<int>(GetPrivateProfileIntW(kLegacySection, L"w", legacy.w, g_app.iniPath.c_str())), 140);
-        legacy.h = ClampDimension(static_cast<int>(GetPrivateProfileIntW(kLegacySection, L"h", legacy.h, g_app.iniPath.c_str())), 80);
-
-        wchar_t textBuf[8192] = {};
-        GetPrivateProfileStringW(kLegacySection, L"text", legacy.text.c_str(), textBuf,
-                                 static_cast<DWORD>(std::size(textBuf)), g_app.iniPath.c_str());
-        legacy.text = UnescapeIniValue(textBuf);
-        g_app.stickers.push_back(std::move(legacy));
-        return;
-    }
-
-    for (UINT i = 0; i < count; ++i) {
-        StickerState sticker = MakeDefaultSticker();
-        const std::wstring section = StickerSectionName(static_cast<int>(i));
-        sticker.x = static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"x", sticker.x, g_app.iniPath.c_str()));
-        sticker.y = static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"y", sticker.y, g_app.iniPath.c_str()));
-        sticker.w = ClampDimension(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"w", sticker.w, g_app.iniPath.c_str())), 140);
-        sticker.h = ClampDimension(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"h", sticker.h, g_app.iniPath.c_str())), 80);
-        sticker.theme = ParseTheme(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"theme", 0, g_app.iniPath.c_str())));
-        sticker.fontChoice = ParseFontChoice(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"font", 0, g_app.iniPath.c_str())));
-        sticker.fontSize = ParseFontSize(static_cast<int>(GetPrivateProfileIntW(section.c_str(), L"size", 1, g_app.iniPath.c_str())));
-        sticker.locked = GetPrivateProfileIntW(section.c_str(), L"locked", 0, g_app.iniPath.c_str()) != 0;
-
-        wchar_t textBuf[8192] = {};
-        GetPrivateProfileStringW(section.c_str(), L"text", sticker.text.c_str(), textBuf,
-                                 static_cast<DWORD>(std::size(textBuf)), g_app.iniPath.c_str());
-        sticker.text = UnescapeIniValue(textBuf);
-        g_app.stickers.push_back(std::move(sticker));
-    }
-
-    if (g_app.stickers.empty()) {
-        g_app.stickers.push_back(MakeDefaultSticker());
-    }
-}
-
-void UpdatePositionFromWindow(StickerState& sticker) {
-    RECT rect {};
-    if (sticker.hwnd != nullptr && GetWindowRect(sticker.hwnd, &rect)) {
-        sticker.x = rect.left;
-        sticker.y = rect.top;
-        sticker.w = rect.right - rect.left;
-        sticker.h = rect.bottom - rect.top;
-    }
-}
-
-void SaveAllState() {
-    for (auto& sticker : g_app.stickers) {
-        UpdatePositionFromWindow(sticker);
-    }
-
-    const UINT oldCount = GetPrivateProfileIntW(kGeneralSection, L"StickerCount", 0, g_app.iniPath.c_str());
-    for (UINT i = 0; i < oldCount; ++i) {
-        const std::wstring section = StickerSectionName(static_cast<int>(i));
-        WritePrivateProfileStringW(section.c_str(), nullptr, nullptr, g_app.iniPath.c_str());
-    }
-    WritePrivateProfileStringW(kLegacySection, nullptr, nullptr, g_app.iniPath.c_str());
-
-    WritePrivateProfileStringW(kGeneralSection, L"StickerCount", std::to_wstring(g_app.stickers.size()).c_str(), g_app.iniPath.c_str());
-
-    for (size_t i = 0; i < g_app.stickers.size(); ++i) {
-        const StickerState& sticker = g_app.stickers[i];
-        const std::wstring section = StickerSectionName(static_cast<int>(i));
-
-        WritePrivateProfileStringW(section.c_str(), L"x", std::to_wstring(sticker.x).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"y", std::to_wstring(sticker.y).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"w", std::to_wstring(sticker.w).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"h", std::to_wstring(sticker.h).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"theme", std::to_wstring(ToThemeInt(sticker.theme)).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"font", std::to_wstring(ToFontChoiceInt(sticker.fontChoice)).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"size", std::to_wstring(ToFontSizeInt(sticker.fontSize)).c_str(), g_app.iniPath.c_str());
-        WritePrivateProfileStringW(section.c_str(), L"locked", sticker.locked ? L"1" : L"0", g_app.iniPath.c_str());
-        const std::wstring escaped = EscapeIniValue(sticker.text);
-        WritePrivateProfileStringW(section.c_str(), L"text", escaped.c_str(), g_app.iniPath.c_str());
-    }
-}
-
-HWND FindWorkerW() {
-    const HWND progman = FindWindowW(L"Progman", nullptr);
-    if (progman != nullptr) {
-        DWORD_PTR result = 0;
-        SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &result);
-    }
-
-    struct EnumData {
-        HWND workerw = nullptr;
-    } data;
-
-    EnumWindows(
-        [](HWND top, LPARAM lParam) -> BOOL {
-            auto* enumData = reinterpret_cast<EnumData*>(lParam);
-            if (FindWindowExW(top, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr) {
-                enumData->workerw = FindWindowExW(nullptr, top, L"WorkerW", nullptr);
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&data));
-
-    if (data.workerw != nullptr) {
-        return data.workerw;
-    }
-    return FindWindowW(L"WorkerW", nullptr);
-}
-
-StickerState* FindStickerByHwnd(HWND hwnd) {
-    for (auto& sticker : g_app.stickers) {
-        if (sticker.hwnd == hwnd) {
-            return &sticker;
-        }
-    }
-    return nullptr;
-}
-
-StickerState* FindStickerByEdit(HWND edit) {
-    for (auto& sticker : g_app.stickers) {
-        if (sticker.edit == edit) {
-            return &sticker;
-        }
-    }
-    return nullptr;
-}
-
-HFONT CreateStickerFont(const StickerState& sticker, HWND hwnd) {
-    HDC hdc = GetDC(hwnd);
-    bool releaseScreenDc = false;
-    if (hdc == nullptr) {
-        hdc = GetDC(nullptr);
-        releaseScreenDc = true;
-    }
-    const int dpi = hdc != nullptr ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
-    if (hdc != nullptr) {
-        ReleaseDC(releaseScreenDc ? nullptr : hwnd, hdc);
-    }
-
-    LOGFONTW lf {};
-    lf.lfHeight = -MulDiv(FontSizeToPoint(sticker.fontSize), dpi, 72);
-    lf.lfQuality = CLEARTYPE_QUALITY;
-
-    if (sticker.fontChoice == FontChoice::Consolas) {
-        lstrcpyW(lf.lfFaceName, L"Consolas");
-    }
-
-    return CreateFontIndirectW(&lf);
-}
-
-void ApplyStickerFont(StickerState& sticker) {
-    if (sticker.font != nullptr) {
-        DeleteObject(sticker.font);
-        sticker.font = nullptr;
-    }
-    sticker.font = CreateStickerFont(sticker, sticker.hwnd);
-    if (sticker.edit != nullptr && sticker.font != nullptr) {
-        SendMessageW(sticker.edit, WM_SETFONT, reinterpret_cast<WPARAM>(sticker.font), TRUE);
-    }
-}
-
-COLORREF GetBackgroundColor(Theme theme) {
-    switch (theme) {
-    case Theme::Miku:
-        return RGB(57, 197, 187);
-    case Theme::Transparent:
-        return kTransparentKeyColor;
-    default:
-        return RGB(255, 248, 176);
-    }
-}
-
-COLORREF GetTextColor(Theme theme) {
-    if (theme == Theme::Transparent) {
-        return RGB(245, 245, 245);
-    }
-    return RGB(20, 20, 20);
-}
-
-void ApplyThemeWindowStyle(StickerState& sticker) {
-    if (sticker.hwnd == nullptr) {
-        return;
-    }
-
-    LONG_PTR exStyle = GetWindowLongPtrW(sticker.hwnd, GWL_EXSTYLE);
-    const bool transparent = sticker.theme == Theme::Transparent;
-    if (transparent) {
-        exStyle |= WS_EX_LAYERED;
-    } else {
-        exStyle &= ~static_cast<LONG_PTR>(WS_EX_LAYERED);
-    }
-
-    SetWindowLongPtrW(sticker.hwnd, GWL_EXSTYLE, exStyle);
-    if (transparent) {
-        SetLayeredWindowAttributes(sticker.hwnd, kTransparentKeyColor, 0, LWA_COLORKEY);
-    }
-
-    SetWindowPos(sticker.hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    InvalidateRect(sticker.hwnd, nullptr, TRUE);
-}
-
-LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    StickerState* sticker = FindStickerByEdit(hwnd);
-
-    if (msg == WM_KEYDOWN && wParam == VK_ESCAPE) {
-        PostMessageW(GetParent(hwnd), kMsgEndEdit, 0, 0);
-        return 0;
-    }
-    if (msg == WM_KILLFOCUS) {
-        PostMessageW(GetParent(hwnd), kMsgEndEdit, 0, 0);
-    }
-
-    if (sticker != nullptr && sticker->editOrigProc != nullptr) {
-        return CallWindowProcW(sticker->editOrigProc, hwnd, msg, wParam, lParam);
-    }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-void EndEdit(StickerState& sticker, bool save) {
-    if (sticker.edit == nullptr) {
-        return;
-    }
-
+    app.finishing = true;
     if (save) {
-        const int len = GetWindowTextLengthW(sticker.edit);
-        std::vector<wchar_t> buffer(static_cast<size_t>(len) + 1, L'\0');
-        GetWindowTextW(sticker.edit, buffer.data(), len + 1);
-        sticker.text.assign(buffer.data(), static_cast<size_t>(len));
-    }
-
-    DestroyWindow(sticker.edit);
-    sticker.edit = nullptr;
-    sticker.editOrigProc = nullptr;
-    if (sticker.hwnd != nullptr) {
-        InvalidateRect(sticker.hwnd, nullptr, TRUE);
-    }
-}
-
-void BeginEdit(StickerState& sticker) {
-    if (sticker.hwnd == nullptr || sticker.edit != nullptr || sticker.locked) {
-        return;
-    }
-
-    RECT client {};
-    GetClientRect(sticker.hwnd, &client);
-    sticker.edit = CreateWindowExW(
-        0, L"EDIT", sticker.text.c_str(),
-        WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL,
-        0, 0, client.right - client.left, client.bottom - client.top, sticker.hwnd, nullptr,
-        reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(sticker.hwnd, GWLP_HINSTANCE)), nullptr);
-
-    if (sticker.edit == nullptr) {
-        return;
-    }
-
-    const LONG_PTR oldProc = SetWindowLongPtrW(sticker.edit, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(EditProc));
-    sticker.editOrigProc = reinterpret_cast<WNDPROC>(oldProc);
-
-    if (sticker.font == nullptr) {
-        ApplyStickerFont(sticker);
-    }
-    SendMessageW(sticker.edit, WM_SETFONT, reinterpret_cast<WPARAM>(sticker.font), TRUE);
-    SendMessageW(sticker.edit, EM_SETSEL, 0, -1);
-    SetFocus(sticker.edit);
-}
-
-int HitTestResize(const RECT& rect, const POINT& pt) {
-    const bool left = pt.x < (rect.left + kResizeBorder);
-    const bool right = pt.x >= (rect.right - kResizeBorder);
-    const bool top = pt.y < (rect.top + kResizeBorder);
-    const bool bottom = pt.y >= (rect.bottom - kResizeBorder);
-
-    if (top && left) return HTTOPLEFT;
-    if (top && right) return HTTOPRIGHT;
-    if (bottom && left) return HTBOTTOMLEFT;
-    if (bottom && right) return HTBOTTOMRIGHT;
-    if (left) return HTLEFT;
-    if (right) return HTRIGHT;
-    if (top) return HTTOP;
-    if (bottom) return HTBOTTOM;
-    return HTCAPTION;
-}
-
-POINT PointFromLParam(LPARAM lParam) {
-    POINT pt {};
-    pt.x = GET_X_LPARAM(lParam);
-    pt.y = GET_Y_LPARAM(lParam);
-    return pt;
-}
-
-void AdjustSizeChoice(StickerState& sticker, int delta) {
-    int index = ToFontSizeInt(sticker.fontSize);
-    index = std::clamp(index + delta, 0, kMaxFontSizeIndex);
-    const FontSize newSize = ParseFontSize(index);
-    if (newSize == sticker.fontSize) {
-        return;
-    }
-    sticker.fontSize = newSize;
-    ApplyStickerFont(sticker);
-    if (sticker.hwnd != nullptr) {
-        InvalidateRect(sticker.hwnd, nullptr, TRUE);
-    }
-    SaveAllState();
-}
-
-bool CreateStickerWindow(StickerState& sticker, HINSTANCE instance);
-
-void RemoveStickerByHwnd(HWND hwnd) {
-    auto it = std::find_if(g_app.stickers.begin(), g_app.stickers.end(),
-                           [hwnd](const StickerState& s) { return s.hwnd == hwnd; });
-    if (it == g_app.stickers.end()) {
-        return;
-    }
-
-    if (it->font != nullptr) {
-        DeleteObject(it->font);
-        it->font = nullptr;
-    }
-    g_app.stickers.erase(it);
-}
-
-void DeleteSticker(StickerState& sticker) {
-    if (g_app.stickers.size() <= 1) {
-        EndEdit(sticker, true);
-        sticker.text.clear();
-        if (sticker.hwnd != nullptr) {
-            InvalidateRect(sticker.hwnd, nullptr, TRUE);
-        }
-        SaveAllState();
-        return;
-    }
-
-    HWND target = sticker.hwnd;
-    EndEdit(sticker, true);
-    if (target != nullptr) {
-        DestroyWindow(target);
-    }
-    SaveAllState();
-}
-
-void BeginExitAll() {
-    if (g_app.exiting) {
-        return;
-    }
-    g_app.exiting = true;
-
-    for (auto& sticker : g_app.stickers) {
-        EndEdit(sticker, true);
-    }
-    SaveAllState();
-
-    std::vector<HWND> windows;
-    windows.reserve(g_app.stickers.size());
-    for (const auto& sticker : g_app.stickers) {
-        if (sticker.hwnd != nullptr) {
-            windows.push_back(sticker.hwnd);
-        }
-    }
-
-    for (HWND hwnd : windows) {
-        DestroyWindow(hwnd);
-    }
-}
-
-void HandleMenuCommand(HWND hwnd, UINT cmd) {
-    StickerState* sticker = FindStickerByHwnd(hwnd);
-    if (sticker == nullptr) {
-        return;
-    }
-
-    switch (cmd) {
-    case kMenuEditId:
-        if (!sticker->locked) {
-            BeginEdit(*sticker);
-        }
-        break;
-    case kMenuNewId: {
-        StickerState created = MakeDefaultSticker();
-        created.x = sticker->x + 30;
-        created.y = sticker->y + 30;
-        g_app.stickers.push_back(std::move(created));
-        StickerState& newest = g_app.stickers.back();
-        HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE));
-        if (!CreateStickerWindow(newest, instance)) {
-            g_app.stickers.pop_back();
-            return;
-        }
-        SaveAllState();
-        break;
-    }
-    case kMenuDuplicateId: {
-        StickerState duplicated = *sticker;
-        duplicated.hwnd = nullptr;
-        duplicated.edit = nullptr;
-        duplicated.editOrigProc = nullptr;
-        duplicated.font = nullptr;
-        duplicated.x += 30;
-        duplicated.y += 30;
-        g_app.stickers.push_back(std::move(duplicated));
-        StickerState& newest = g_app.stickers.back();
-        HINSTANCE instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE));
-        if (!CreateStickerWindow(newest, instance)) {
-            g_app.stickers.pop_back();
-            return;
-        }
-        SaveAllState();
-        break;
-    }
-    case kMenuDeleteId:
-        DeleteSticker(*sticker);
-        break;
-    case kMenuLockToggleId:
-        sticker->locked = !sticker->locked;
-        if (sticker->locked) {
-            EndEdit(*sticker, true);
-        }
-        SaveAllState();
-        break;
-    case kMenuThemeDefaultId:
-        sticker->theme = Theme::Default;
-        ApplyThemeWindowStyle(*sticker);
-        SaveAllState();
-        break;
-    case kMenuThemeMikuId:
-        sticker->theme = Theme::Miku;
-        ApplyThemeWindowStyle(*sticker);
-        SaveAllState();
-        break;
-    case kMenuThemeTransparentId:
-        sticker->theme = Theme::Transparent;
-        ApplyThemeWindowStyle(*sticker);
-        SaveAllState();
-        break;
-    case kMenuFontDefaultId:
-        sticker->fontChoice = FontChoice::Default;
-        ApplyStickerFont(*sticker);
-        InvalidateRect(sticker->hwnd, nullptr, TRUE);
-        SaveAllState();
-        break;
-    case kMenuFontConsolasId:
-        sticker->fontChoice = FontChoice::Consolas;
-        ApplyStickerFont(*sticker);
-        InvalidateRect(sticker->hwnd, nullptr, TRUE);
-        SaveAllState();
-        break;
-    case kMenuSizeSmallId:
-        sticker->fontSize = FontSize::Small;
-        ApplyStickerFont(*sticker);
-        InvalidateRect(sticker->hwnd, nullptr, TRUE);
-        SaveAllState();
-        break;
-    case kMenuSizeMediumId:
-        sticker->fontSize = FontSize::Medium;
-        ApplyStickerFont(*sticker);
-        InvalidateRect(sticker->hwnd, nullptr, TRUE);
-        SaveAllState();
-        break;
-    case kMenuSizeLargeId:
-        sticker->fontSize = FontSize::Large;
-        ApplyStickerFont(*sticker);
-        InvalidateRect(sticker->hwnd, nullptr, TRUE);
-        SaveAllState();
-        break;
-    case kMenuExitId:
-        BeginExitAll();
-        break;
-    default:
-        break;
-    }
-}
-
-void ShowContextMenu(HWND hwnd, const StickerState& sticker, POINT pt) {
-    HMENU menu = CreatePopupMenu();
-    HMENU themeMenu = CreatePopupMenu();
-    HMENU fontMenu = CreatePopupMenu();
-    HMENU sizeMenu = CreatePopupMenu();
-
-    if (menu == nullptr || themeMenu == nullptr || fontMenu == nullptr || sizeMenu == nullptr) {
-        if (sizeMenu != nullptr) DestroyMenu(sizeMenu);
-        if (fontMenu != nullptr) DestroyMenu(fontMenu);
-        if (themeMenu != nullptr) DestroyMenu(themeMenu);
-        if (menu != nullptr) DestroyMenu(menu);
-        return;
-    }
-
-    AppendMenuW(themeMenu, MF_STRING | (sticker.theme == Theme::Default ? MF_CHECKED : 0), kMenuThemeDefaultId, L"Pale Yellow");
-    AppendMenuW(themeMenu, MF_STRING | (sticker.theme == Theme::Miku ? MF_CHECKED : 0), kMenuThemeMikuId, L"Miku");
-    AppendMenuW(themeMenu, MF_STRING | (sticker.theme == Theme::Transparent ? MF_CHECKED : 0), kMenuThemeTransparentId,
-                L"Transparent");
-
-    AppendMenuW(fontMenu, MF_STRING | (sticker.fontChoice == FontChoice::Default ? MF_CHECKED : 0), kMenuFontDefaultId, L"Default");
-    AppendMenuW(fontMenu, MF_STRING | (sticker.fontChoice == FontChoice::Consolas ? MF_CHECKED : 0), kMenuFontConsolasId,
-                L"Consolas");
-
-    AppendMenuW(sizeMenu, MF_STRING | (sticker.fontSize == FontSize::Small ? MF_CHECKED : 0), kMenuSizeSmallId, L"Small");
-    AppendMenuW(sizeMenu, MF_STRING | (sticker.fontSize == FontSize::Medium ? MF_CHECKED : 0), kMenuSizeMediumId, L"Medium");
-    AppendMenuW(sizeMenu, MF_STRING | (sticker.fontSize == FontSize::Large ? MF_CHECKED : 0), kMenuSizeLargeId, L"Large");
-
-    AppendMenuW(menu, MF_STRING | (sticker.locked ? MF_GRAYED : 0), kMenuEditId, L"Edit");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuNewId, L"New");
-    AppendMenuW(menu, MF_STRING, kMenuDuplicateId, L"Duplicate");
-    AppendMenuW(menu, MF_STRING, kMenuDeleteId, L"Delete");
-    AppendMenuW(menu, MF_STRING, kMenuLockToggleId, sticker.locked ? L"Unlock" : L"Lock");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(themeMenu), L"Theme");
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fontMenu), L"Font");
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sizeMenu), L"Size");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExitId, L"Exit");
-
-    const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, nullptr);
-    DestroyMenu(menu);
-
-    if (cmd != 0) {
-        SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(cmd, 0), 0);
-    }
-}
-
-LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    StickerState* sticker = FindStickerByHwnd(hwnd);
-
-    switch (msg) {
-    case WM_NCHITTEST: {
-        if (sticker == nullptr) {
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-        if (sticker->locked) {
-            return HTCLIENT;
-        }
-        if (sticker->edit != nullptr) {
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-        POINT pt = PointFromLParam(lParam);
-        RECT rect {};
-        GetWindowRect(hwnd, &rect);
-        return HitTestResize(rect, pt);
-    }
-    case WM_GETMINMAXINFO: {
-        auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
-        mmi->ptMinTrackSize.x = 140;
-        mmi->ptMinTrackSize.y = 80;
-        return 0;
-    }
-    case WM_MOVE:
-    case WM_SIZE:
-        if (sticker != nullptr) {
-            UpdatePositionFromWindow(*sticker);
-            if (sticker->edit != nullptr) {
-                RECT client {};
-                GetClientRect(hwnd, &client);
-                MoveWindow(sticker->edit, 0, 0, client.right - client.left, client.bottom - client.top, TRUE);
+        int len = GetWindowTextLengthW(app.edit);
+        std::wstring s(size_t(len) + 1, 0);
+        s.resize(GetWindowTextW(app.edit, s.data(), len + 1));
+        s = trim(s);
+        if (!s.empty()) {
+            Board next = p.board;
+            int index = app.editing;
+            if (index < 0) {
+                next.tasks.push_back({s});
+                index = p.count();
+            } else
+                next.tasks[p.rows[index]].text = s;
+            if (!commit(std::move(next), index)) {
+                app.finishing = false;
+                SetFocus(app.edit);
+                return false;
             }
         }
-        return 0;
-    case WM_LBUTTONDBLCLK:
-        if (sticker != nullptr && !sticker->locked) {
-            BeginEdit(*sticker);
-        }
-        return 0;
-    case WM_RBUTTONUP:
-        if (sticker != nullptr) {
-            POINT pt = PointFromLParam(lParam);
-            ClientToScreen(hwnd, &pt);
-            ShowContextMenu(hwnd, *sticker, pt);
-        }
-        return 0;
-    case WM_MOUSEWHEEL:
-        if (sticker != nullptr && (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL)) {
-            const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            AdjustSizeChoice(*sticker, delta > 0 ? 1 : -1);
-            return 0;
-        }
-        break;
-    case WM_SYSKEYDOWN:
-        if (wParam == VK_F4 && (GetKeyState(VK_MENU) & 0x8000)) {
-            BeginExitAll();
-            return 0;
-        }
-        break;
-    case WM_COMMAND:
-        HandleMenuCommand(hwnd, LOWORD(wParam));
-        return 0;
-    case kMsgEndEdit:
-        if (sticker != nullptr) {
-            EndEdit(*sticker, true);
-            SaveAllState();
-        }
-        return 0;
-    case WM_PAINT:
-        if (sticker != nullptr) {
-            PAINTSTRUCT ps {};
-            HDC hdc = BeginPaint(hwnd, &ps);
-            RECT client {};
-            GetClientRect(hwnd, &client);
-
-            HBRUSH brush = CreateSolidBrush(GetBackgroundColor(sticker->theme));
-            FillRect(hdc, &client, brush);
-            DeleteObject(brush);
-
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, GetTextColor(sticker->theme));
-            if (sticker->font == nullptr) {
-                ApplyStickerFont(*sticker);
-            }
-            if (sticker->font != nullptr) {
-                SelectObject(hdc, sticker->font);
-            }
-            InflateRect(&client, -10, -10);
-            DrawTextW(hdc, sticker->text.c_str(), -1, &client, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL);
-            EndPaint(hwnd, &ps);
-            return 0;
-        }
-        break;
-    case WM_CLOSE:
-        BeginExitAll();
-        return 0;
-    case WM_NCDESTROY:
-        RemoveStickerByHwnd(hwnd);
-        if (g_app.stickers.empty()) {
-            PostQuitMessage(0);
-        }
-        return 0;
-    default:
-        break;
     }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
-}
-
-bool CreateStickerWindow(StickerState& sticker, HINSTANCE instance) {
-    const DWORD exStyle = WS_EX_TOOLWINDOW | (sticker.theme == Theme::Transparent ? WS_EX_LAYERED : 0);
-    HWND hwnd = CreateWindowExW(
-        exStyle, kWindowClassName, L"LightSticker",
-        WS_VISIBLE | WS_POPUP,
-        sticker.x, sticker.y, sticker.w, sticker.h,
-        nullptr, nullptr, instance, nullptr);
-    if (hwnd == nullptr) {
-        return false;
-    }
-
-    sticker.hwnd = hwnd;
-    if (g_app.workerw != nullptr) {
-        SetParent(hwnd, g_app.workerw);
-    }
-
-    ApplyStickerFont(sticker);
-    ApplyThemeWindowStyle(sticker);
-    ShowWindow(hwnd, SW_SHOW);
-    UpdateWindow(hwnd);
+    app.edit = nullptr;
+    DestroyWindow(std::exchange(app.editor, nullptr));
+    DeleteObject(std::exchange(app.font, nullptr));
+    app.composing = app.finishing = false;
     return true;
 }
 
-}  // namespace
+LRESULT CALLBACK EditProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_IME_STARTCOMPOSITION)
+        app.composing = true;
+    if (msg == WM_IME_ENDCOMPOSITION)
+        app.composing = false;
+    if (!app.composing && (wp == VK_RETURN || wp == VK_ESCAPE) && (msg == WM_KEYDOWN || msg == WM_CHAR)) {
+        if (msg == WM_KEYDOWN && wp == VK_RETURN && GetKeyState(VK_SHIFT) < 0) {
+            SendMessageW(hwnd, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(L"\r\n"));
+            return 0;
+        }
+        if (msg == WM_KEYDOWN)
+            PostMessageW(app.window, kFinish, wp == VK_RETURN, reinterpret_cast<LPARAM>(hwnd));
+        return 0;
+    }
+    if (msg == WM_KEYDOWN && wp == 'A' && GetKeyState(VK_CONTROL) < 0) {
+        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        return 0;
+    }
+    if (msg == WM_KILLFOCUS && app.edit == hwnd && !app.finishing)
+        PostMessageW(app.window, kFinish, TRUE, reinterpret_cast<LPARAM>(hwnd));
+    return DefSubclassProc(hwnd, msg, wp, lp);
+}
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-    LoadState();
+void fitEditor() {
+    int lines = int(SendMessageW(app.edit, EM_GETLINECOUNT, 0, 0));
+    int h = app.px((app.editing < 0 ? 49 : p.line()) + (std::clamp(lines, 1, 8) - 1) * p.line());
+    int w = app.px(p.width - 78);
+    int inset = std::max(0, (app.px(app.editing < 0 ? 49 : p.line()) -
+                             app.px(std::min(p.font, 28)) * 4 / 3) / 2);
+    int y = app.pos.y + app.px(app.editing < 0 ? p.bottom()+6 : p.rowY(app.editing));
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(MonitorFromWindow(app.window, MONITOR_DEFAULTTONEAREST), &info);
+    y = std::max<int>(info.rcWork.top, std::min<int>(y, info.rcWork.bottom-h));
+    MoveWindow(app.editor, app.pos.x + app.px(55), y, w, h, TRUE);
+    MoveWindow(app.edit, app.px(6), inset, w-app.px(12), h-app.px(2)-inset, TRUE);
+    SendMessageW(app.edit, EM_SCROLLCARET, 0, 0);
+}
 
-    WNDCLASSEXW wc {};
+LRESULT CALLBACK EditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_COMMAND && HIWORD(wp) == EN_CHANGE && app.edit) {
+        fitEditor();
+        return 0;
+    }
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        HDC dc = BeginPaint(hwnd, &ps);
+        RECT rect{};
+        GetClientRect(hwnd, &rect);
+        FillRect(dc, &rect, app.editBrush);
+        rect.top = rect.bottom - app.px(2);
+        SetDCBrushColor(dc, RGB(119, 230, 195));
+        FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    if (msg == WM_CTLCOLOREDIT) {
+        auto dc = reinterpret_cast<HDC>(wp);
+        SetBkColor(dc, RGB(33, 45, 54));
+        SetTextColor(dc, RGB(250, 252, 255));
+        return reinterpret_cast<LRESULT>(app.editBrush);
+    }
+    if (msg == WM_CLOSE) {
+        finishEdit(true);
+        return 0;
+    }
+    if (msg == WM_SETFOCUS && app.edit) {
+        SetFocus(app.edit);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+// A temporary owned popup keeps Windows' native caret, selection and IME
+// outside the per-pixel layered surface. It is closed on focus loss.
+void beginEdit(int index) {
+    if (app.edit || index >= p.count())
+        return;
+    if (index >= 0)
+        p.reveal(index);
+    app.editing = index;
+    int y = index < 0 ? p.bottom() + 6 : p.rowY(index);
+    int h = app.px(index < 0 ? 49 : p.line()), w = app.px(p.width - 78);
+    int size = app.px(std::min(p.font, 28));
+    app.editor = CreateWindowExW(WS_EX_TOOLWINDOW, L"DesktopTodoBoard.Input", L"编辑待办",
+                                 WS_POPUP | WS_CLIPCHILDREN, app.pos.x + app.px(55), app.pos.y + app.px(y), w,
+                                 h, app.window, nullptr, app.instance, nullptr);
+    if (!app.editor)
+        return;
+    auto text = index < 0 ? L"" : p.board.tasks[p.rows[index]].text.c_str();
+    app.edit = CreateWindowExW(0, L"EDIT", text, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL |
+                               ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN, 0, 0, w, h, app.editor, nullptr,
+                               app.instance, nullptr);
+    if (!app.edit) {
+        DestroyWindow(std::exchange(app.editor, nullptr));
+        return;
+    }
+    LOGFONTW lf{};
+    lf.lfHeight = -size;
+    lf.lfWeight = FW_BOLD;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    wcscpy_s(lf.lfFaceName, L"Microsoft YaHei UI");
+    app.font = CreateFontIndirectW(&lf);
+    SendMessageW(app.edit, WM_SETFONT, reinterpret_cast<WPARAM>(app.font), TRUE);
+    SendMessageW(app.edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"输入待办，按回车保存"));
+    SendMessageW(app.edit, EM_SETLIMITTEXT, 8192, 0);
+    SendMessageW(app.edit, EM_SETSEL, 0, -1);
+    SetWindowSubclass(app.edit, EditProc, 1, 0);
+    fitEditor();
+    ShowWindow(app.editor, SW_SHOW);
+    SetFocus(app.edit);
+    redraw();
+}
+
+void reorder(int from, int to) {
+    if (!p.sameGroup(from, to) || from == to)
+        return;
+    Board b = p.board;
+    b.move(p.rows[from], p.rows[to]);
+    commit(std::move(b), to);
+}
+
+void act(Hit hit) {
+    int i = hit.index;
+    if (i >= p.count())
+        return;
+    switch (hit.action) {
+    case Action::row:
+        p.selected = i;
+        redraw();
+        break;
+    case Action::add:
+        beginEdit(-1);
+        break;
+    case Action::edit:
+        beginEdit(i);
+        break;
+    case Action::up:
+        reorder(i, i - 1);
+        break;
+    case Action::down:
+        reorder(i, i + 1);
+        break;
+    case Action::check:
+    case Action::remove: {
+        if (i < 0)
+            break;
+        Board b = p.board;
+        bool remove = hit.action == Action::remove;
+        int task = p.rows[i];
+        if (remove) {
+            if (p.confirmDelete) {
+                auto name = b.tasks[task].text;
+                if (name.size() > 120) name = name.substr(0, 120) + L"…";
+                auto prompt = L"确定将这条待办移到回收站吗？\n\n" + name;
+                if (MessageBoxW(app.window, prompt.c_str(), L"确认删除",
+                                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
+                    break;
+            }
+            b.erase(task);
+            commit(std::move(b), i);
+        } else {
+            b.toggle(task);
+            if (commit(std::move(b), i) && !p.hideDone)
+                p.reveal(p.rowOf(task));
+        }
+        break;
+    }
+    case Action::filter:
+        p.hideDone = !p.hideDone;
+        p.first = 0;
+        p.selected = -1;
+        p.sync();
+        layout();
+        saveSettings();
+        break;
+    case Action::restore:
+        if (!p.board.trash.empty()) {
+            Board b = p.board;
+            b.restore();
+            bool revealDone = b.tasks.back().done && p.hideDone;
+            if (commit(std::move(b), -1)) {
+                if (revealDone) act({Action::filter});
+                p.reveal(p.rowOf(int(p.board.tasks.size()) - 1));
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void menu(int i) {
+    if (app.edit && !finishEdit(true))
+        return;
+    enum Command {
+        Add = 1,
+        Edit,
+        Remove,
+        Restore,
+        Filter,
+        Raise,
+        Arrows,
+        EditButton,
+        ConfirmDelete,
+        Lock,
+        Compact,
+        Reset,
+        Folder,
+        Reload,
+        Exit,
+        Light,
+        Medium,
+        Dark,
+        Smaller,
+        Larger,
+        Toggle
+    };
+    HMENU m = CreatePopupMenu();
+    auto item = [&](Command cmd, LPCWSTR label, bool checked = false, bool enabled = true) {
+        AppendMenuW(m, MF_STRING | (checked ? MF_CHECKED : 0) | (enabled ? 0 : MF_GRAYED), cmd, label);
+    };
+    auto divider = [&] { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); };
+    if (i >= 0 && i < p.count()) {
+        item(Edit, L"编辑\tF2");
+        item(Remove, L"移到回收站\tDel");
+        divider();
+    }
+    item(Add, L"添加待办\tCtrl+N");
+    item(Restore, L"恢复上次删除\tCtrl+Z", false, !p.board.trash.empty());
+    item(Filter, L"隐藏已完成", p.hideDone);
+    HMENU options = CreatePopupMenu();
+    AppendMenuW(options, p.showArrows ? MF_CHECKED : 0, Arrows, L"显示上下箭头");
+    AppendMenuW(options, p.showEdit ? MF_CHECKED : 0, EditButton, L"显示编辑按钮");
+    AppendMenuW(options, p.raise ? MF_CHECKED : 0, Raise, L"已完成项排在顶部");
+    AppendMenuW(options, p.confirmDelete ? MF_CHECKED : 0, ConfirmDelete, L"删除前二次确认");
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(options), L"待办设置");
+    divider();
+    item(Compact, L"精简模式", p.compact);
+    item(Lock, L"锁定位置和大小", p.locked);
+    HMENU sub = CreatePopupMenu();
+    AppendMenuW(sub, p.opacity == 140 ? MF_CHECKED : 0, Light, L"轻透");
+    AppendMenuW(sub, p.opacity == 190 ? MF_CHECKED : 0, Medium, L"标准");
+    AppendMenuW(sub, p.opacity == 230 ? MF_CHECKED : 0, Dark, L"深色");
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"背景浓度");
+    item(Larger, L"放大文字\tCtrl + 滚轮向上");
+    item(Smaller, L"缩小文字\tCtrl + 滚轮向下");
+    item(Reset, L"恢复默认布局");
+    divider();
+    item(Reload, L"重新载入\tF5");
+    item(Folder, L"打开数据目录");
+    item(Toggle, IsWindowVisible(app.window) ? L"隐藏面板" : L"显示面板");
+    item(Exit, L"退出");
+    POINT pt{};
+    GetCursorPos(&pt);
+    SetForegroundWindow(app.window);
+    int id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, app.window, nullptr);
+    DestroyMenu(m);
+    PostMessageW(app.window, WM_NULL, 0, 0);
+    switch (id) {
+    case Add:
+        ShowWindow(app.window, SW_SHOWNOACTIVATE);
+        beginEdit(-1);
+        return;
+    case Edit:
+        beginEdit(i);
+        return;
+    case Remove:
+        act({Action::remove, i});
+        return;
+    case Restore:
+        act({Action::restore});
+        return;
+    case Filter:
+        act({Action::filter});
+        return;
+    case Raise:
+        p.raise = !p.raise;
+        p.selected = -1;
+        p.first = 0;
+        p.sync();
+        break;
+    case Arrows:
+        p.showArrows = !p.showArrows;
+        p.hot = {};
+        break;
+    case EditButton:
+        p.showEdit = !p.showEdit;
+        p.hot = {};
+        break;
+    case ConfirmDelete:
+        p.confirmDelete = !p.confirmDelete;
+        break;
+    case Compact:
+        p.compact = !p.compact;
+        break;
+    case Lock:
+        p.locked = !p.locked;
+        break;
+    case Light:
+        p.opacity = 140;
+        break;
+    case Medium:
+        p.opacity = 190;
+        break;
+    case Dark:
+        p.opacity = 230;
+        break;
+    case Larger:
+        p.font = std::min(36, p.font + 2);
+        break;
+    case Smaller:
+        p.font = std::max(14, p.font - 2);
+        break;
+    case Reset:
+        loadSettings(true);
+        ShowWindow(app.window, SW_SHOWNOACTIVATE);
+        break;
+    case Folder:
+        ShellExecuteW(nullptr, L"open", app.ini.parent_path().c_str(), nullptr, nullptr, SW_SHOW);
+        return;
+    case Reload:
+        reload();
+        return;
+    case Exit:
+        PostMessageW(app.window, WM_CLOSE, 0, 0);
+        return;
+    case Toggle:
+        ShowWindow(app.window, IsWindowVisible(app.window) ? SW_HIDE : SW_SHOWNOACTIVATE);
+        return;
+    default:
+        return;
+    }
+    layout();
+    saveSettings();
+}
+
+void keyDown(WPARAM key) {
+    if (app.edit || GetCapture() == app.window)
+        return;
+    bool ctrl = GetKeyState(VK_CONTROL) < 0;
+    int i = p.selected;
+    if (ctrl && key == 'N')
+        beginEdit(-1);
+    else if (ctrl && key == 'Z')
+        act({Action::restore});
+    else if (key == VK_F5)
+        reload();
+    else if (key == VK_ESCAPE) {
+        p.selected = -1;
+        redraw();
+    } else if (key == VK_UP || key == VK_DOWN) {
+        int to = i + (key == VK_UP ? -1 : 1);
+        if (ctrl && i >= 0)
+            reorder(i, to);
+        else {
+            p.reveal(to);
+            redraw();
+        }
+    } else if (key == VK_RETURN && i < 0)
+        beginEdit(-1);
+    else if (i >= 0) {
+        if (key == VK_F2 || key == VK_RETURN)
+            beginEdit(i);
+        if (key == VK_SPACE)
+            act({Action::check, i});
+        if (key == VK_DELETE)
+            act({Action::remove, i});
+    }
+}
+
+Hit hitAt(LPARAM lp) {
+    return p.hit(app.dip(GET_X_LPARAM(lp)), app.dip(GET_Y_LPARAM(lp)));
+}
+
+// Run only while a task is being dragged through a list longer than the viewport.
+void dragScroll() {
+    POINT pt{};
+    GetCursorPos(&pt);
+    ScreenToClient(app.window, &pt);
+    Hit hit = p.hit(app.dip(pt.x), app.dip(pt.y));
+    if (hit.index < 0 || p.dragging < 0)
+        return;
+    int edge = app.dip(pt.y) - p.top();
+    int direction = edge < 16 ? -1 : (edge > p.shown() * p.line() - 16 ? 1 : 0);
+    int next = std::clamp(p.first + direction, 0, p.lines() - p.shown());
+    if (next != p.first) {
+        p.first = next;
+        p.hot = p.hit(app.dip(pt.x), app.dip(pt.y));
+        p.target = p.hot.index;
+        redraw();
+    }
+}
+
+void mouseMove(LPARAM lp) {
+    Hit hit = hitAt(lp);
+    if (GetCapture() == app.window) {
+        POINT pt{};
+        GetCursorPos(&pt);
+        int dx = pt.x - app.anchor.x, dy = pt.y - app.anchor.y;
+        if (app.pressed.action == Action::header && !p.locked) {
+            app.moving = true;
+            app.pos = {app.start.x + dx, app.start.y + dy};
+            SetWindowPos(app.window, nullptr, app.pos.x, app.pos.y, 0, 0,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE);
+            return;
+        }
+        if (app.pressed.action == Action::grip) {
+            p.width = std::clamp(app.anchorWidth + app.dip(dx), 360, 3000);
+            app.maxRows =
+                std::clamp((app.anchorHeight + app.dip(dy) - p.top() - 71 + p.line() / 2) / p.line(), 2, 120);
+            layout();
+            return;
+        }
+        if (app.pressed.action == Action::row && (p.dragging >= 0 || std::abs(dy) >= app.px(5))) {
+            int index = p.rowAt(p.first + std::clamp((app.dip(GET_Y_LPARAM(lp)) - p.top()) / p.line(),
+                                                   0, p.shown() - 1));
+            if (p.target != index) {
+                if (p.dragging < 0 && p.shown() < p.lines())
+                    SetTimer(app.window, 2, 115, nullptr);
+                p.dragging = app.pressed.index;
+                p.target = index;
+                redraw();
+            }
+        }
+    }
+    if (!(hit == p.hot)) {
+        p.hot = hit;
+        redraw();
+    }
+    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, app.window, 0};
+    TrackMouseEvent(&track);
+}
+
+LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == shellReady) {
+        attach();
+        tray(NIM_ADD);
+        return 0;
+    }
+    switch (msg) {
+    case WM_WINDOWPOSCHANGING: {
+        auto *pos = reinterpret_cast<WINDOWPOS *>(lp);
+        if (!(pos->flags & SWP_NOZORDER))
+            pos->hwndInsertAfter = HWND_BOTTOM;
+        break;
+    }
+    case WM_SYSCOMMAND:
+        if ((wp & 0xfff0) == SC_MINIMIZE || (wp & 0xfff0) == SC_MAXIMIZE)
+            return 0;
+        break;
+    case WM_TIMER:
+        if (wp == 1)
+            attach();
+        if (wp == 2)
+            dragScroll();
+        return 0;
+    case kReload:
+        reload();
+        if (wp)
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        return 0;
+    case kFinish:
+        if (app.edit && app.edit == reinterpret_cast<HWND>(lp))
+            finishEdit(wp != 0);
+        return 0;
+    case kTray:
+        if (lp == WM_RBUTTONUP)
+            menu(-1);
+        if (lp == WM_LBUTTONUP)
+            ShowWindow(hwnd, IsWindowVisible(hwnd) ? SW_HIDE : SW_SHOWNOACTIVATE);
+        return 0;
+    case WM_DISPLAYCHANGE:
+    case WM_SETTINGCHANGE:
+    case WM_DPICHANGED:
+        if (app.window && !app.moving)
+            layout();
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        BeginPaint(hwnd, &ps);
+        if (app.window)
+            draw();
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT) {
+            auto a = p.hot.action;
+            auto cursor = IDC_HAND;
+            if (a == Action::grip)
+                cursor = IDC_SIZENWSE;
+            if (a == Action::header || a == Action::row || a == Action::none)
+                cursor = IDC_ARROW;
+            if ((a == Action::header && !p.locked) || p.dragging >= 0)
+                cursor = IDC_SIZEALL;
+            SetCursor(LoadCursorW(nullptr, cursor));
+            return TRUE;
+        }
+        break;
+    case WM_LBUTTONDOWN: {
+        if (app.edit) {
+            finishEdit(true);
+            return 0;
+        }
+        SetFocus(hwnd);
+        app.pressed = hitAt(lp);
+        app.start = app.pos;
+        app.anchorWidth = p.width;
+        app.anchorHeight = p.height();
+        GetCursorPos(&app.anchor);
+        SetCapture(hwnd);
+        return 0;
+    }
+    case WM_LBUTTONDBLCLK: {
+        Hit h = hitAt(lp);
+        if (h.action == Action::row)
+            beginEdit(h.index);
+        return 0;
+    }
+    case WM_MOUSEMOVE:
+        mouseMove(lp);
+        return 0;
+    case WM_MOUSELEAVE:
+        p.hot = {};
+        redraw();
+        return 0;
+    case WM_LBUTTONUP: {
+        if (GetCapture() != hwnd)
+            return 0;
+        Hit h = app.pressed;
+        int from = p.dragging, to = p.target;
+        ReleaseCapture();
+        if (h.action == Action::header || h.action == Action::grip) {
+            layout();
+            saveSettings();
+        } else if (from >= 0) {
+            if (hitAt(lp).index >= 0)
+                reorder(from, to);
+        } else if (h == hitAt(lp)) {
+            if (h.action == Action::more)
+                menu(-1);
+            else
+                act(h);
+        }
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        KillTimer(hwnd, 2);
+        app.pressed = {};
+        app.moving = false;
+        p.dragging = p.target = -1;
+        redraw();
+        return 0;
+    case WM_MOUSEWHEEL: {
+        if (app.edit || GetCapture() == hwnd)
+            return 0;
+        app.wheel += GET_WHEEL_DELTA_WPARAM(wp);
+        int ticks = app.wheel / WHEEL_DELTA;
+        if (!ticks)
+            return 0;
+        app.wheel %= WHEEL_DELTA;
+        if (GET_KEYSTATE_WPARAM(wp) & MK_CONTROL) {
+            p.font = std::clamp(p.font + 2 * ticks, 14, 36);
+            layout();
+            saveSettings();
+        } else {
+            p.first = std::clamp(p.first - 3 * ticks, 0, p.lines() - p.shown());
+            p.hot = {};
+            p.selected = -1;
+            redraw();
+        }
+        return 0;
+    }
+    case WM_RBUTTONUP:
+        if (GetCapture() != hwnd)
+            menu(hitAt(lp).index);
+        return 0;
+    case WM_KEYDOWN:
+        keyDown(wp);
+        return 0;
+    case WM_CLOSE:
+        if (finishEdit(true))
+            DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        tray(NIM_DELETE);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+int run(HINSTANCE instance, PWSTR args) {
+    app.instance = instance;
+    std::wstring cmd = args;
+    // Alternate storage for portable use and isolated UI tests.
+    fs::path dir;
+    bool custom = cmd.rfind(L"--data ", 0) == 0;
+    if (custom) {
+        auto s = trim(cmd.substr(7));
+        if (s.size() > 1 && s.front() == L'"' && s.back() == L'"')
+            s = s.substr(1, s.size() - 2);
+        dir = fs::absolute(s);
+    } else
+        dir = dataDirectory();
+    fs::create_directories(dir);
+    app.ini = dir / L"settings.ini";
+    app.store.path = dir / L"board.md";
+    fs::path legacy;
+    if (!custom && !fs::exists(app.store.path))
+        legacy = legacyDirectory();
+    p.board = app.store.open(legacy);
+    loadSettings();
+
+    WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
-    wc.lpszClassName = kWindowClassName;
-    if (RegisterClassExW(&wc) == 0) {
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    wc.lpszClassName = kClass;
+    if (!RegisterClassExW(&wc))
         return 1;
-    }
-
-    g_app.workerw = FindWorkerW();
-
-    bool createdAny = false;
-    for (auto& sticker : g_app.stickers) {
-        if (CreateStickerWindow(sticker, instance)) {
-            createdAny = true;
-        }
-    }
-
-    if (!createdAny) {
-        g_app.stickers.clear();
-        g_app.stickers.push_back(MakeDefaultSticker());
-        if (!CreateStickerWindow(g_app.stickers.front(), instance)) {
-            return 1;
-        }
-    }
-
-    MSG msg {};
+    app.editBrush = CreateSolidBrush(RGB(33, 45, 54));
+    wc.hbrBackground = app.editBrush;
+    wc.lpfnWndProc = EditorProc;
+    wc.lpszClassName = L"DesktopTodoBoard.Input";
+    if (!RegisterClassExW(&wc))
+        return 1;
+    app.window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, kTitle, WS_POPUP, app.pos.x,
+                                 app.pos.y, 1, 1, nullptr, nullptr, instance, nullptr);
+    if (!app.window)
+        return 1;
+    attach();
+    layout();
+    if (!draw())
+        return 1;
+    ShowWindow(app.window, SW_SHOWNOACTIVATE);
+    tray(NIM_ADD);
+    MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    return static_cast<int>(msg.wParam);
+    DeleteObject(app.editBrush);
+    return int(msg.wParam);
+}
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\DesktopTodoBoard.SingleInstance");
+    if (!lock)
+        return 1;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (auto hwnd = FindWindowW(kClass, nullptr))
+            PostMessageW(hwnd, kReload, wcscmp(args, L"--reload") != 0, 0);
+        CloseHandle(lock);
+        return 0;
+    }
+    Gdiplus::GdiplusStartupInput input;
+    ULONG_PTR token{};
+    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
+        return 1;
+    int result = 1;
+    try {
+        result = run(instance, args);
+    } catch (const std::exception &) {
+        MessageBoxW(nullptr,
+                    L"无法打开待办数据。请检查目录权限、board.md 格式或旧文件编码。\n没有覆盖原始文件。",
+                    kTitle, MB_ICONERROR);
+    }
+    Gdiplus::GdiplusShutdown(token);
+    CloseHandle(lock);
+    return result;
 }
