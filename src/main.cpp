@@ -509,7 +509,7 @@ void menu(int i) {
     divider();
     item(Reload, L"重新载入\tF5");
     item(Folder, L"打开数据目录");
-    item(Licenses, L"开源许可…");
+    item(Licenses, L"开源许可…\tF1");
     item(Toggle, IsWindowVisible(app.window) ? L"隐藏面板" : L"显示面板");
     item(Exit, L"退出");
     POINT pt{};
@@ -608,6 +608,8 @@ void keyDown(WPARAM key) {
         beginEdit(-1);
     else if (ctrl && key == 'Z')
         act({Action::restore});
+    else if (key == VK_F1)
+        DialogBoxW(app.instance, MAKEINTRESOURCEW(IDD_LICENSE), app.window, LicenseProc);
     else if (key == VK_F5)
         reload();
     else if (key == VK_ESCAPE) {
