@@ -2,6 +2,8 @@
 
 Windows 10 / 11 x64 的独立桌面清单。双击 `DesktopTodoBoard.exe` 启动，按 Win+D 回到桌面查看。普通窗口会盖住面板。面板没有任务栏按钮，托盘里的薄荷色勾选图标可以显示、隐藏或退出。
 
+在 [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases) 下载文件名以 `-windows-x64.zip` 结尾的压缩包，解压后即可运行。
+
 ![桌面待办示例，使用虚构数据](preview.png)
 
 ## 从 Rainmeter 迁移
@@ -101,6 +103,12 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 ```
 
 脚本生成 x64 Release 程序，执行 CTest，并将程序、说明和许可放进 `dist`。发布文件更新前请先退出正在运行的同路径程序。测试使用临时目录。在仓库根目录执行 `.\build\Release\BoardTests.exe --preview` 可用示例任务重新绘制预览，`--check-import` 可只读检查当前用户的旧清单。
+
+## 手动发布 Windows 版本
+
+打开 [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml)，点击 **Run workflow**，保留 `main` 分支，再点击 **Run workflow** 确认。
+
+版本号留空时自动生成 `v年.月.工作流运行序号`（按 UTC 计算），也可填写 `v1.0.0` 或 `1.0.0`。已有标签不会被覆盖。构建和测试通过后，工作流会将 `dist` 打成 ZIP，连同 SHA-256 校验文件一起发布到 GitHub Releases，并标记为最新版本。普通推送和拉取请求不会发布版本。
 
 ## 实现与许可
 
