@@ -1,34 +1,36 @@
-# DesktopTodoBoard · 桌面待办
+**English** | [简体中文](README_zh.md)
 
-Windows 10 / 11 x64 的独立桌面清单。双击 `DesktopTodoBoard.exe` 启动，按 Win+D 回到桌面查看。普通窗口会盖住面板。面板没有任务栏按钮，托盘里的薄荷色勾选图标可以显示、隐藏或退出。
+# DesktopTodoBoard
 
-在 [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases) 下载文件名以 `-windows-x64.zip` 结尾的压缩包，解压后即可运行。
+DesktopTodoBoard is a standalone desktop to-do list for 64-bit Windows 10 and 11. Double-click `DesktopTodoBoard.exe` to start it. The panel stays behind regular windows, so press Win+D to see it on your desktop. It has no taskbar button. Use the mint-green check mark in the system tray to show or hide the panel or quit the app.
 
-![桌面待办示例，使用虚构数据](preview.png)
+Download the archive ending in `-windows-x64.zip` from [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases), extract it, and run the executable.
 
-## 从 Rainmeter 迁移
+![DesktopTodoBoard with sample tasks](preview.png)
 
-首次运行且本地没有 `board.md` 时，程序从当前用户的“文档”目录下的 `Rainmeter\Skins\rainmeter-todo\todo\` 读取 `tasks.txt` 和 `trash.txt`。支持 UTF-8 和 GBK，保留文本、顺序和完成状态。旧皮肤的重复、重要标记及刷新脚本不参与迁移。找不到旧文件时以空清单启动。
+## Migrating from Rainmeter
 
-这是一次性导入，原文件保持不变。旧皮肤可在 Rainmeter 管理界面中单独卸载，以免两个面板重叠。以后直接使用新程序，无需 Rainmeter、浏览器、网络或管理员权限。
+On first launch, if there is no local `board.md`, DesktopTodoBoard looks for `tasks.txt` and `trash.txt` in `Rainmeter\Skins\rainmeter-todo\todo\` under your Documents folder. It reads UTF-8 and GBK files and preserves task text, order, and completion status. Recurrence rules, importance flags, and refresh scripts from the old skin are skipped. If the files are missing, the app starts with an empty list.
 
-## 工作区与任务分区
+This one-time import leaves the original files untouched. To prevent the two panels from overlapping, unload the old skin in Rainmeter's Manage window. DesktopTodoBoard runs independently and requires no Rainmeter installation, browser, network connection, or administrator privileges.
 
-点击面板底部的工作区名称，可以选择、新建、重命名或删除工作区。左右箭头循环切换，也可按 Ctrl+Tab 或 Ctrl+Shift+Tab。重启后会回到上次使用的工作区。每个工作区有独立的清单、进度和回收站。右键任务选择「移动到工作区」即可转移任务。删除工作区需要确认，会同时删除其中的待办和回收站记录，最后一个工作区不能删除。
+## Workspaces and task sections
 
-清单从上到下依次为「置顶」「进行中」「未规划」「已完成」。点击分区标题即可折叠或展开，折叠时仍显示任务数。默认仅折叠「已完成」。各工作区共用折叠设置，重启后保留。空分区自动隐藏。
+Click the workspace name at the bottom of the panel to switch, create, rename, or delete workspaces. Cycle through them with the left and right arrow buttons or Ctrl+Tab and Ctrl+Shift+Tab. The app remembers your last workspace across restarts. Each workspace has its own task list, progress, and trash. To transfer a task, right-click it and choose **Move to workspace**. Deleting a workspace requires confirmation and removes all its tasks and trash. You cannot delete the last workspace.
 
-新任务归入「进行中」。右键未完成的任务选择「置顶任务」，取消置顶时回到原分区。未置顶的任务可通过右键菜单或 Ctrl+P 在「进行中」和「未规划」之间切换。勾选任务后移入「已完成」，取消勾选时恢复之前的分区和置顶状态。
+The sections appear in this order from top to bottom — **Pinned**, **In progress**, **Unplanned**, and **Completed**. Click a heading to collapse or expand a section. Collapsed sections still show the task count. Only **Completed** is collapsed by default. All workspaces share the same collapse settings, which persist across restarts. Empty sections are hidden automatically.
 
-## 快速添加
+New tasks go into **In progress**. To pin an unfinished task, right-click it and choose **Pin task**. Unpinning returns it to its original section. For unpinned tasks, use the context menu or Ctrl+P to switch between **In progress** and **Unplanned**. Checking a task moves it to **Completed**. Unchecking it restores its previous section and pin status.
 
-右键面板或托盘图标，选择「快速添加快捷键…」。全局快捷键默认关闭且为空。勾选「启用全局快捷键」，点击输入框，按下包含 Ctrl 或 Alt 的组合键，或使用功能键（F12 除外），再点「确定」。若快捷键被占用，换一个组合键即可。取消勾选会保留按键设置，「清空」则会同时停用并清除按键。
+## Quick add
 
-按下快捷键后，在小窗中输入待办，按 Enter 或离开输入框保存，Shift+Enter 换行，Esc 取消。空白内容不会保存。新任务写入当前工作区的「进行中」，保持面板的显示或隐藏状态和各分区的折叠状态。保存或取消后，程序会尝试把焦点交还给原窗口。
+Right-click the panel or tray icon and choose **Quick add shortcut…**. The global shortcut is disabled and unassigned by default. Check **Enable global shortcut**, click the input field, and press a key combination that includes Ctrl or Alt, or a function key other than F12. Click **OK**. If the shortcut is already in use, choose another one. Unchecking the option keeps the key assignment. **Clear** disables the shortcut and removes the assignment.
 
-外部程序也可以运行 `DesktopTodoBoard.exe --quick-add`，无需启用快捷键。若程序尚未启动，会隐藏主面板，仅显示输入框并驻留托盘。首次启动时可用 `DesktopTodoBoard.exe --quick-add --data "D:\Todo"` 指定数据目录。已有实例时使用该实例的工作区。
+Press the shortcut and type a task in the small window. Press Enter or move focus out of the field to save, Shift+Enter to insert a line break, or Esc to cancel. Blank entries are ignored. New tasks go into **In progress** in the current workspace. The panel stays visible or hidden as before, and sections keep their collapsed or expanded state. After you save or cancel, the app tries to return focus to the previous window.
 
-也可向已运行实例发送 Windows 消息 `WM_APP + 4`（`0x8004`），两个参数均为零。后台程序直接发消息时，Windows 有时只显示小窗，需要点一下才能输入。前台调用方可按下例先授权切换焦点。正在编辑普通待办、拖动面板或打开菜单和设置对话框时，请先结束当前操作。
+Other programs can run `DesktopTodoBoard.exe --quick-add` even when the shortcut is disabled. If the app is not running, it starts in the system tray with the main panel hidden and only the input window visible. When starting the app, use `DesktopTodoBoard.exe --quick-add --data "D:\Todo"` to specify a data folder. If an instance is already running, Quick add uses its current workspace.
+
+You can also send the Windows message `WM_APP + 4` (`0x8004`) to a running instance with both parameters set to zero. If a background process sends the message directly, Windows may show the input window without giving it focus. Click the window to start typing. A foreground caller can grant permission to take focus as shown below. Before invoking Quick add, finish editing any task or dragging the panel and close any open menus or settings dialogs.
 
 ```cpp
 if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
@@ -39,81 +41,85 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 }
 ```
 
-## 操作
+## Controls
 
-右键面板或托盘图标，打开「待办设置」。默认关闭「显示上下箭头」「显示编辑按钮」，开启「删除前二次确认」。删除确认适用于垃圾桶、右键菜单和 Delete 键，默认选择「否」。
+Right-click the panel or tray icon and choose **Task settings**. By default, **Show up and down arrows** and **Show edit button** are off, and **Confirm before deleting** is on. Deleting a task with the trash icon, context menu, or Delete key prompts for confirmation with **No** selected by default.
 
-| 操作 | 方法 |
+| Action | How to do it |
 | --- | --- |
-| 添加 | 点击左下角的「添加待办」，或在面板上按 Ctrl+N |
-| 编辑 | 双击任务文字，或选中后按 Enter / F2。Shift+Enter 在同一条内换行，回车或离开输入框保存，Esc 取消 |
-| 勾选 | 点击左侧方框，或选中后按空格 |
-| 排序 | 在同一分区内拖动文字，或选中后按 Ctrl+↑ / ↓。拖至列表边缘可自动滚动 |
-| 删除与恢复 | 点行尾垃圾桶或按 Delete。右下角回转箭头或 Ctrl+Z 恢复最近删除的一项，保留最近 20 项 |
-| 折叠 | 点击分区标题，或在右键菜单选择「折叠已完成」或「展开已完成」 |
-| 位置与大小 | 拖动标题或底部空白移动，拖右下角斜线改变宽度和最大显示行数。超出时用滚轮浏览 |
-| 外观 | Ctrl+滚轮缩放文字。右键可打开主题设置、锁定位置或开启精简模式隐藏标题栏 |
-| 重新读取 | 在面板上按 F5，或运行 `DesktopTodoBoard.exe --reload`。编辑和拖动期间请先完成操作 |
+| Add | Click **Add task** at the bottom left or press Ctrl+N in the panel. |
+| Edit | Double-click the task text or select a task and press Enter or F2. Shift+Enter inserts a line break. Press Enter or leave the field to save, or Esc to cancel. |
+| Toggle completion | Click the checkbox on the left or select a task and press Space. |
+| Reorder | Drag the task text within its section or select a task and press Ctrl+↑ or Ctrl+↓. Drag near the edge of the list to scroll automatically. |
+| Delete and restore | Click the trash icon at the end of a row or press Delete. Click the curved arrow at the bottom right or press Ctrl+Z to restore the most recently deleted task. The trash holds the last 20 deletions. |
+| Collapse or expand | Click a section heading or choose **Fold done** or **Show done** from the context menu. |
+| Move and resize | Drag the title or the empty space at the bottom to move the panel. Drag the diagonal grip at the bottom right to adjust the width and maximum number of visible rows. Use the mouse wheel to scroll longer lists. |
+| Change appearance | Hold Ctrl and scroll to adjust text size. Right-click to open **Theme settings**, select **Lock position and size**, or enable **Compact mode** to hide the title bar. |
+| Reload | Press F5 in the panel or run `DesktopTodoBoard.exe --reload`. Finish editing or dragging first. |
 
-除全局快速添加外，面板快捷键只在面板获得焦点时生效。按 ↑ / ↓ 选择任务，Esc 清除选择。托盘右键菜单里的「恢复默认布局」可以找回移出屏幕的面板，并恢复默认折叠状态。
+Except for the global Quick add shortcut, keyboard shortcuts work only when the panel has focus. Press ↑ or ↓ to select a task and Esc to clear the selection. If the panel moves off-screen, right-click the tray icon and choose **Reset layout**. This also restores the default section collapse settings.
 
-## 设置
+## Settings
 
-右键面板或托盘图标，或点击面板右上角的「…」。
+Right-click the panel or tray icon, or click **…** at the top right of the panel.
 
-- **开机自启动** 默认关闭。勾选后，程序在当前用户的 Windows 启动文件夹中创建 `DesktopTodoBoard.lnk`，下次登录时自动运行。使用 `--data` 指定的目录也会保留。取消勾选会移除快捷方式。移动程序前请先关闭自启动，在新位置重新开启。
-- **主题设置** 点击色块选择背景颜色、字体颜色或主题色。拖动滑块调节背景透明度（0–100%）和文字大小（14–36）。窗口和面板会实时预览，点击「确定」保存，按 Esc 取消。「恢复默认主题」可单独重置外观。透明度为 100% 时保留极淡的背景，以便鼠标仍能点击和拖动面板。
-- **语言 / Language** 可选跟随系统、简体中文、繁體中文或 English，切换后立即生效。默认跟随 Windows 显示语言，非中文系统使用英文。待办内容保持原样。
-- **关于** 查看应用信息和开源许可。「前往官网 (GitHub)」会用默认浏览器打开 [DesktopTodoBoard 项目页](https://github.com/CandyTek/DesktopTodoBoard)。
+- **Start with Windows** is off by default. Enabling it creates `DesktopTodoBoard.lnk` in your Windows Startup folder so the app runs the next time you sign in. The shortcut preserves any folder specified with `--data`. Disabling the option removes the shortcut. Before moving the app, disable this option and then re-enable it from the new location.
+- **Theme settings** lets you click a swatch to choose the background, text, or accent color. Drag the sliders to adjust background transparency (0–100%) and text size (14–36). The dialog and panel preview changes as you make them. Click **OK** to save or press Esc to cancel. **Reset theme** resets only the appearance. At 100% transparency, a faint background remains so you can still click and drag the panel.
+- **Language / 语言** offers **Use system language**, **简体中文**, **繁體中文**, and **English**. Changes take effect immediately and leave task text unchanged. By default, the app follows the Windows display language and uses English on systems with a non-Chinese display language.
+- **About** shows app information and open-source licenses. **Project website (GitHub)** opens the [DesktopTodoBoard project page](https://github.com/CandyTek/DesktopTodoBoard) in your default browser.
 
-## 数据和备份
+## Data and backups
 
-右键面板或托盘图标，选择「打开数据文件夹」，即可进入当前使用的目录。默认目录为 `%LOCALAPPDATA%\DesktopTodoBoard\`，包含 UTF-8 格式的 `board.md`、上一版 `board.md.bak` 和保存布局、折叠状态、快捷键、主题及语言偏好的 `settings.ini`。保存清单时先写临时文件，再替换原文件。发现外部修改时会拒绝覆盖。若要还原备份，先退出程序，另存当前文件后将备份复制为 `board.md`。
+Right-click the panel or tray icon and choose **Open data folder** to see the active folder. The default folder is `%LOCALAPPDATA%\DesktopTodoBoard\`. It contains the UTF-8 task list `board.md`, the previous version `board.md.bak`, and `settings.ini`, which stores the layout, section collapse states, shortcut, theme, and language preferences.
 
-旧版 `# Todo` 清单和回收站自动归入默认工作区，原有未完成项归入进行中。首次保存时写入新格式。旧版程序无法读取新格式，如需回退，请提前另存旧版清单。
+When saving the list, the app writes a temporary file before replacing the original. It refuses to overwrite the file if it detects external changes. To restore a backup, quit the app, save a separate copy of the current file, and copy `board.md.bak` to `board.md`.
 
-外部程序可以直接编辑 UTF-8 文件并触发重新读取。每个工作区以 `# Workspace: 名称` 开头，名称不可为空或重复。`-` 表示进行中，`*` 表示未规划，`+` 和 `+*` 分别表示从进行中和未规划置顶的任务。勾选时只改变方括号里的标记。每条任务的续行以两个空格开头。每个工作区的 `## Trash` 之后是该区的回收站记录，按删除时间从早到晚排列。旧版程序无法读取含置顶标记的文件。
+The app automatically moves legacy `# Todo` lists and their trash into the default workspace. Unfinished tasks go into **In progress**. The first save writes the new format. Older versions cannot read it, so keep a copy of the old list before saving if you might need to roll back.
+
+External programs can edit the UTF-8 file directly and trigger a reload. Each workspace starts with `# Workspace: Name` and must have a unique, nonempty name. The marker `-` means **In progress** and `*` means **Unplanned**. The markers `+` and `+*` indicate tasks pinned from **In progress** and **Unplanned**, respectively. To mark a task complete, change only the character inside the brackets. Indent each continuation line with two spaces. Each workspace lists deleted tasks under `## Trash`, from oldest to newest by deletion time. Older versions cannot read files containing pin markers.
 
 ```markdown
-# Workspace: 工作
-+ [ ] 确认发版时间
-- [x] 发送会议纪要
-* [ ] 研究下季度选题
-- [ ] 整理本周计划
-  周五前提交
+# Workspace: Work
++ [ ] Confirm the release date
+- [x] Send meeting notes
+* [ ] Explore topics for next quarter
+- [ ] Draft this week's plan
+  Submit by Friday
 
 ## Trash
-- [ ] 先前删除的任务
+- [ ] Previously deleted task
 
-# Workspace: 个人
-- [ ] 买菜
+# Workspace: Personal
+- [ ] Buy groceries
 
 ## Trash
 ```
 
-同一登录会话只运行一个实例。退出已有实例后，可以执行 `DesktopTodoBoard.exe --data "D:\Todo"` 使用自定义数据目录，该模式不会自动导入旧皮肤。
+Only one instance runs per Windows sign-in session. To use a custom data folder, quit the running instance and run `DesktopTodoBoard.exe --data "D:\Todo"`. This mode skips the automatic import from the old Rainmeter skin.
 
-## 从源码构建
+## Building from source
 
-使用 Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载，包含 Windows SDK、CMake 和 Ninja。在 PowerShell 中运行以下命令。
+Install the **Desktop development with C++** workload in Visual Studio 2022, including the Windows SDK, CMake, and Ninja. Run these commands in PowerShell.
 
 ```powershell
 .\build.cmd
 .\dist\DesktopTodoBoard.exe
 ```
 
-脚本生成 x64 Release 程序，执行 CTest，并将程序、说明和许可放进 `dist`。发布文件更新前请先退出正在运行的同路径程序。测试使用临时目录。在仓库根目录执行 `.\build\Release\BoardTests.exe --preview` 可用示例任务重新绘制预览，`--check-import` 可只读检查当前用户的旧清单。
+The script builds the x64 Release executable, runs CTest, and copies the executable, documentation, and licenses to `dist`. Quit any running copy of the app at that path before updating the release files. Tests use temporary folders.
 
-## 手动发布 Windows 版本
+From the repository root, run `.\build\Release\BoardTests.exe --preview` to regenerate the preview with sample tasks. Use `--check-import` to inspect the current user's legacy list without modifying it.
 
-打开 [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml)，点击 **Run workflow**，保留 `main` 分支，再点击 **Run workflow** 确认。
+## Publishing a Windows release manually
 
-版本号留空时自动生成 `v年.月.工作流运行序号`（按 UTC 计算），也可填写 `v1.0.0` 或 `1.0.0`。已有标签不会被覆盖。构建和测试通过后，工作流会将 `dist` 打成 ZIP，连同 SHA-256 校验文件一起发布到 GitHub Releases，并标记为最新版本。普通推送和拉取请求不会发布版本。
+Open [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml), click **Run workflow**, leave `main` selected, and click **Run workflow** again to confirm.
 
-## 实现与许可
+Leave the version blank to generate a tag in the format `vYEAR.MONTH.RUN_NUMBER` using the UTC year and month and the workflow run number. You can also enter `v1.0.0` or `1.0.0`. The workflow never overwrites an existing tag. Once the build and tests pass, it packages `dist` as a ZIP archive, publishes it with a SHA-256 checksum file on GitHub Releases, and marks the release as latest. Regular pushes and pull requests do not publish releases.
 
-DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面板或托盘图标选择「开源许可…」可离线查看 LightSticker 和 DeskNote 的来源、版权声明与完整许可。两份许可均嵌入 EXE。
+## Implementation and licensing
 
-- 基于 [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) 改造，保留 MIT 许可，见 [LICENSE](LICENSE)。将多便签窗口改为单清单，并重写绘制、输入、排序和持久化。
-- 桌面归属与置底逻辑参考 [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp)，见 [LICENSE-DeskNote](LICENSE-DeskNote)。用 Progman 作为窗口所有者，限制 Z 顺序。Explorer 重建时尝试重新挂接。第三方桌面外壳或拒绝最小化的窗口可能遮挡面板。
-- C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。仅挂接桌面失败时重试，长列表拖动时临时启用滚动计时器。
+DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker and DeskNote offline. Both licenses are embedded in the executable.
+
+- DesktopTodoBoard is based on [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) and retains its [MIT license](LICENSE). A single task list replaces the multiple sticky note windows. Rendering, input handling, reordering, and storage have been rewritten.
+- Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). The panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
+- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. It retries desktop attachment only after a failure and uses a temporary scroll timer while dragging through long lists.
