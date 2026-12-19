@@ -2,6 +2,7 @@
 // (LICENSE-DeskNote). By default the panel sits between the wallpaper and apps.
 #include "panel.h"
 #include "dialogs.h"
+#include "updates.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -12,19 +13,17 @@
 #include <cmath>
 #include <utility>
 
-#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' " \
-                        "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
-
 namespace {
 constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
 constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3, kQuickAdd = WM_APP + 4;
 constexpr UINT kCheckRaise = WM_APP + 5;
-constexpr UINT_PTR kAttachTimer = 1, kScrollTimer = 2, kDockTimer = 3;
+constexpr UINT_PTR kAttachTimer = 1, kScrollTimer = 2, kDockTimer = 3, kUpdateTimer = 4;
 const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
 struct Application {
     Panel panel;
     Store store;
+    updates::Service updater;
     fs::path ini, customData;
     HWND window{}, editor{}, edit{};
     WORD registeredKey{}, registeredRaise{};
@@ -728,6 +727,22 @@ std::wstring shortcutName(WORD key) {
     return result + name;
 }
 
+void scheduleUpdates(bool startup = false) {
+    auto interval = app.updater.nextInterval();
+    if (interval) SetTimer(app.window, kUpdateTimer, startup ? 20000 : interval, nullptr);
+    else KillTimer(app.window, kUpdateTimer);
+}
+
+void checkUpdates(bool manual) {
+    if (app.busy()) return;
+    KillTimer(app.window, kUpdateTimer);
+    if (app.updater.check(app.window, p.language, app.customData, manual)) {
+        DestroyWindow(app.window);
+        return;
+    }
+    scheduleUpdates();
+}
+
 void menu(int i) {
     if (app.edit && !finishEdit(true))
         return;
@@ -735,7 +750,7 @@ void menu(int i) {
         Add = 1, Edit, Remove, Restore, Filter, Pin, Planning, Arrows, EditButton, ConfirmDelete,
         Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance, Hotkey,
         About, Website, AlwaysOnTop, ClickThrough, EdgeMode, EdgeRange, RaiseKey,
-        System, Simplified, Traditional, English, FirstDestination
+        System, Simplified, Traditional, English, CheckNow, Weekly, Daily, Manual, FirstDestination
     };
     HMENU m = CreatePopupMenu();
     auto item = [&](Command cmd, const label::Text &text, bool checked = false, bool enabled = true) {
@@ -793,6 +808,13 @@ void menu(int i) {
     divider();
     item(Reload, label::reload);
     item(Folder, label::folder);
+    item(CheckNow, label::checkNow);
+    HMENU frequency = CreatePopupMenu();
+    AppendMenuW(frequency, MF_STRING, Weekly, p.tr(label::weekly));
+    AppendMenuW(frequency, MF_STRING, Daily, p.tr(label::daily));
+    AppendMenuW(frequency, MF_STRING, Manual, p.tr(label::manual));
+    CheckMenuRadioItem(frequency, Weekly, Manual, Weekly + UINT(app.updater.frequency()), MF_BYCOMMAND);
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(frequency), p.tr(label::frequency));
     item(Website, label::website);
     item(About, label::about);
     auto licenses = std::wstring(p.tr(label::licenses)) + L"…\tF1";
@@ -813,6 +835,15 @@ void menu(int i) {
         return;
     }
     switch (id) {
+    case CheckNow:
+        checkUpdates(true);
+        return;
+    case Weekly:
+    case Daily:
+    case Manual:
+        app.updater.setFrequency(app.window, p.language, updates::Frequency(id - Weekly));
+        scheduleUpdates();
+        return;
     case Hotkey:
         if (editHotkey(app.window, p, applyQuickKey)) saveSettings();
         return;
@@ -1089,6 +1120,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == kAttachTimer) applyWindowModes();
         if (wp == kScrollTimer) dragScroll();
         if (wp == kDockTimer) pollDock();
+        if (wp == kUpdateTimer) checkUpdates(false);
         return 0;
     case WM_HOTKEY:
         if (app.registeredKey && wp == app.registeredKey) quickAdd();
@@ -1249,7 +1281,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
+int run(HINSTANCE instance, const std::wstring &cmd, bool quick, bool hidden) {
     app.instance = instance;
     // Alternate storage for portable use and isolated UI tests.
     fs::path dir;
@@ -1265,6 +1297,7 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
     fs::create_directories(dir);
     app.ini = dir / L"settings.ini";
     p.loadPreferences(app.ini);
+    app.updater.load(app.ini);
     app.store.path = dir / L"board.md";
     fs::path legacy;
     if (!custom && !fs::exists(app.store.path))
@@ -1295,12 +1328,13 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
     layout();
     if (!draw())
         return 1;
-    if (!quick) showPanel(true);
+    if (!quick && !hidden) showPanel(true);
     tray(NIM_ADD);
     if (p.quickEnabled && !applyQuickKey(p.quickKey))
         MessageBoxW(app.window, p.tr(label::keyError), p.tr(label::quickAdd), MB_ICONWARNING);
     if (p.raiseEnabled && !applyRaiseKey(p.raiseKey)) tray(NIM_MODIFY, &label::raiseHotkey);
     if (quick) quickAdd();
+    scheduleUpdates(true);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
@@ -1313,6 +1347,8 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     auto cmd = trim(args);
+    bool hidden = cmd == L"--hidden" || cmd.rfind(L"--hidden ", 0) == 0;
+    if (hidden) cmd = trim(cmd.substr(8));
     // Accept --quick-add on either side of the existing --data argument.
     const std::wstring flag = L"--quick-add";
     bool quick = false;
@@ -1347,7 +1383,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int) {
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     int result = 1;
     try {
-        result = run(instance, cmd, quick);
+        result = run(instance, cmd, quick, hidden);
     } catch (const std::exception &) {
         MessageBoxW(nullptr,
                     p.tr(label::openError),

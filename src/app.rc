@@ -2,10 +2,35 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "resources.h"
+#include "board_version.h"
 
 1 ICON "board.ico"
 IDR_LICENSE RCDATA "LICENSE"
 IDR_DESKNOTE RCDATA "LICENSE-DeskNote"
+IDR_UPDATER RCDATA "LICENSE-Autoupdater"
+
+1 VERSIONINFO
+FILEVERSION BOARD_VERSION_NUMBER
+PRODUCTVERSION BOARD_VERSION_NUMBER
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "DesktopTodoBoard"
+            VALUE "FileVersion", BOARD_VERSION
+            VALUE "OriginalFilename", "DesktopTodoBoard.exe"
+            VALUE "ProductName", "DesktopTodoBoard"
+            VALUE "ProductVersion", BOARD_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
 
 IDD_EDGE_RANGE DIALOGEX 0, 0, 310, 148
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME
@@ -94,7 +119,7 @@ CAPTION "About"
 FONT 9, "Microsoft YaHei UI"
 BEGIN
     ICON 1, -1, 15, 15, 24, 24
-    LTEXT "DesktopTodoBoard", -1, 50, 13, 200, 13
+    LTEXT BOARD_VERSION_LABEL, -1, 50, 13, 200, 13
     LTEXT "", IDC_DESCRIPTION, 50, 29, 200, 14
     LTEXT "CandyTek   ·   MIT License", -1, 50, 46, 200, 13
     PUSHBUTTON "", IDC_WEBSITE, 12, 66, 116, 19

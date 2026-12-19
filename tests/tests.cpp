@@ -1,4 +1,6 @@
 #include "panel.h"
+#include "updates.h"
+#include "board_version.h"
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shlobj.h>
@@ -13,6 +15,54 @@
             return 1;                                                                                        \
         }                                                                                                    \
     } while (false)
+
+int checkUpdates(const fs::path &ini) {
+    using namespace updates;
+    constexpr std::int64_t day = 86400, now = 3200000000;
+    Settings s;
+    s.load(ini);
+    CHECK(s.frequency == Frequency::weekly && s.due(now));
+    s.lastCheck = now;
+    CHECK(!s.due(now + 7 * day - 1) && s.due(now + 7 * day));
+    s.frequency = Frequency::daily;
+    CHECK(!s.due(now + day - 1) && s.due(now + day));
+    CHECK(s.due(now - 10)); // A clock correction cannot block checks forever.
+    s.ignored = L"1.10.0";
+    CHECK(!s.notify(L"1.10.0", false) && s.notify(L"1.10.0", true));
+    CHECK(s.notify(L"1.10.1", false));
+    s.frequency = Frequency::manual;
+    CHECK(!s.due(now + day * 365) && !s.notify(L"2.0.0", false) && s.notify(L"1.10.0", true));
+    CHECK(s.save(ini));
+    Settings reloaded;
+    reloaded.load(ini);
+    CHECK(reloaded.lastCheck == now && reloaded.ignored == s.ignored && reloaded.frequency == Frequency::manual);
+    CHECK(GetPrivateProfileIntW(L"Panel", L"Font", 0, ini.c_str()) == 18);
+    CHECK(WritePrivateProfileStringW(L"Updates", L"Frequency", L"99", ini.c_str()));
+    reloaded.load(ini);
+    CHECK(reloaded.frequency == Frequency::weekly);
+    CHECK(!newer(BOARD_VERSION, BOARD_VERSION));
+    CHECK(newer("1.9.1", "1.10.0") && !newer("1.10.0", "1.9.1"));
+    CHECK(!newer("1.0.0", "2.0.0-rc.1") && !newer("1.0.0", "2.0") && !newer("1.0.0", "2..2"));
+    CHECK(!newer("1.0.0", "70000.0.0") && !newer("1.0.0", "v2.0.0"));
+    CAutoUpdaterGithub updater("CandyTek/DesktopTodoBoard", "1.9.0", newer);
+    updater.setAssetFilter(matchesPackage);
+    const auto log = updater.parseReleases(R"([
+        {"tag_name":"v1.8.0"}, {"tag_name":"v1.9.0"}, {"tag_name":"v3.0.0","draft":true},
+        {"tag_name":"v2.0.0","prerelease":true}, {"tag_name":"v1.11.0-beta"},
+        {"tag_name":"v1.10.0", "assets":[
+            {"browser_download_url":"https://github.com/CandyTek/DesktopTodoBoard/releases/download/v1.10.0/DesktopTodoBoard-v1.10.0-windows-arm64.zip"},
+            {"browser_download_url":"https://github.com/CandyTek/DesktopTodoBoard/releases/download/v1.10.0/DesktopTodoBoard-v1.10.0-windows-x64.zip","size":200,
+             "digest":"sha256:f000000000000000000000000000000000000000000000000000000000000000"}]},
+        {"tag_name":"v1.9.3"}
+    ])");
+    auto release = latest(log);
+    CHECK(log.size() == 3 && release && release->versionString == "1.10.0");
+    CHECK(release->versionUpdateSha256.size() == 64 && release->versionUpdateSize == 200);
+    CHECK(!matchesPackage("1.10.1", release->versionUpdateUrl));
+    CHECK(!matchesPackage("1.10.0", release->versionUpdateUrl + ".sha256"));
+    CHECK(!latest({log[0]}));
+    return 0;
+}
 
 int checkDocking() {
     // Work area to the left of the primary screen, with a taskbar at the top.
@@ -186,6 +236,7 @@ int wmain(int argc, wchar_t **argv) {
     CHECK(systemLanguage(0x040c) == Language::english);
     auto ini = dir / L"settings.ini";
     std::ofstream(ini) << "[Panel]\nFont=18\nOpacity=140\n";
+    CHECK(checkUpdates(ini) == 0);
     Preferences prefs;
     prefs.loadPreferences(ini);
     CHECK(!prefs.quickEnabled && !prefs.quickKey);

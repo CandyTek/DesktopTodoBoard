@@ -33,7 +33,9 @@ INT_PTR CALLBACK LicenseProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
         auto notices = std::wstring(L"DesktopTodoBoard\r\n") + website + L"\r\n\r\n" +
                        prefs.tr(label::lightSticker) + L"\r\nhttps://github.com/JasperZhang320/LightSticker\r\n\r\n" +
                        licenseText(IDR_LICENSE, prefs) + L"\r\n\r\n" + prefs.tr(label::deskNote) +
-                       L"\r\nhttps://github.com/yophon/desknote\r\n\r\n" + licenseText(IDR_DESKNOTE, prefs);
+                       L"\r\nhttps://github.com/yophon/desknote\r\n\r\n" + licenseText(IDR_DESKNOTE, prefs) +
+                       L"\r\n\r\ngithub-releases-autoupdater\r\n"
+                       L"https://github.com/CandyTek/github-releases-autoupdater\r\n\r\n" + licenseText(IDR_UPDATER, prefs);
         SetDlgItemTextW(dialog, IDC_NOTICES, notices.c_str());
         SetFocus(GetDlgItem(dialog, IDOK));
         return FALSE;

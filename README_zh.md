@@ -88,6 +88,14 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 - **语言 / Language** 可选跟随系统、简体中文、繁體中文或 English，切换后立即生效。默认跟随 Windows 显示语言，非中文系统使用英文。待办内容保持原样。
 - **关于** 查看应用信息和开源许可。「前往官网 (GitHub)」会用默认浏览器打开 [DesktopTodoBoard 项目页](https://github.com/CandyTek/DesktopTodoBoard)。
 
+## 软件更新
+
+右键面板或托盘图标，选择「检查更新…」立即检查。通过「更新频次」可选「每周一次」（默认）、「每天一次」或「仅手动」。自动检查在启动约 20 秒后按需进行，长时间运行时也会检查。每次检查后分别间隔 7 天或 24 小时。仅手动模式下不会自动联网检查。
+
+发现新版时可以展开版本说明。选择「开始更新」后才会下载，校验通过后自动重启。选择「忽略此版本」可跳过该版本的自动提醒，下一版本仍会提示。「不再提示」会切换到仅手动，随时可以从右键菜单重新启用。手动检查仍会显示被忽略的版本。
+
+程序通过 GitHub Releases 查询正式版，仅接受本项目对应版本的 Windows x64 ZIP，校验大小与 GitHub 提供的 SHA-256。待办和设置不参与网络请求。安装需要 Windows PowerShell 和可写的程序目录，只替换当前 EXE，保留自定义文件名、`--data` 路径和面板显示状态。也可从[发布页](https://github.com/CandyTek/DesktopTodoBoard/releases/latest)下载并手动替换。
+
 ## 数据和备份
 
 右键面板或托盘图标，选择「打开数据文件夹」，即可进入当前使用的目录。默认目录为 `%LOCALAPPDATA%\DesktopTodoBoard\`，包含 UTF-8 格式的 `board.md`、上一版 `board.md.bak` 和保存布局、窗口模式、折叠状态、快捷键、主题及语言偏好的 `settings.ini`。保存清单时先写临时文件，再替换原文件。发现外部修改时会拒绝覆盖。若要还原备份，先退出程序，另存当前文件后将备份复制为 `board.md`。
@@ -126,6 +134,8 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 
 脚本生成 x64 Release 程序，执行 CTest，并将程序、说明和许可放进 `dist`。发布文件更新前请先退出正在运行的同路径程序。测试使用临时目录。在仓库根目录执行 `.\build\Release\BoardTests.exe --preview` 可用示例任务重新绘制预览，`--check-import` 可只读检查当前用户的旧清单。
 
+首次配置时 CMake 会下载并校验固定版本的更新库。已有本地副本时，可在 CMake 配置命令中传入 `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=路径`。程序版本默认取自 `CMakeLists.txt`，发布工作流会使用标签中的三段数字覆盖版本，并在打包前核对 EXE 的版本资源。
+
 ## 手动发布 Windows 版本
 
 打开 [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml)，点击 **Run workflow**，保留 `main` 分支，再点击 **Run workflow** 确认。
@@ -134,8 +144,9 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 
 ## 实现与许可
 
-DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面板或托盘图标选择「开源许可…」可离线查看 LightSticker 和 DeskNote 的来源、版权声明与完整许可。两份许可均嵌入 EXE。
+DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面板或托盘图标选择「开源许可…」可离线查看 LightSticker、DeskNote 和更新库的来源、版权声明与完整许可。三份许可均嵌入 EXE。
 
 - 基于 [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) 改造，保留 MIT 许可，见 [LICENSE](LICENSE)。将多便签窗口改为单清单，并重写绘制、输入、排序和持久化。
 - 桌面归属与置底逻辑参考 [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp)，见 [LICENSE-DeskNote](LICENSE-DeskNote)。桌面模式下用 Progman 作为窗口所有者，限制 Z 顺序。Explorer 重建时尝试重新挂接。第三方桌面外壳或拒绝最小化的窗口可能遮挡面板。
-- C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。计时器用于重试挂接桌面、长列表拖动滚动和贴边感应及动画。
+- 更新功能使用 [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater)。发行包中的 `LICENSE-Autoupdater` 包含其 MIT 许可。
+- C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。计时器用于重试挂接桌面、长列表拖动滚动、贴边感应与动画以及定时检查更新。

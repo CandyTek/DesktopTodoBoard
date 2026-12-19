@@ -29,6 +29,32 @@ struct Text {
 };
 
 inline constexpr Text title{L"桌面待办", L"桌面待辦", L"DesktopTodoBoard"};
+inline constexpr Text updates{L"软件更新", L"軟體更新", L"Software update"};
+inline constexpr Text checkNow{L"检查更新…", L"檢查更新…", L"Check for updates…"};
+inline constexpr Text frequency{L"更新频次", L"更新頻率", L"Update frequency"};
+inline constexpr Text weekly{L"每周一次", L"每週一次", L"Weekly"};
+inline constexpr Text daily{L"每天一次", L"每天一次", L"Daily"};
+inline constexpr Text manual{L"仅手动", L"僅手動", L"Manual only"};
+inline constexpr Text checking{L"正在检查更新…", L"正在檢查更新…", L"Checking for updates…"};
+inline constexpr Text downloading{L"正在下载并校验更新…", L"正在下載並驗證更新…", L"Downloading and verifying the update…"};
+inline constexpr Text preparing{L"正在准备重启…", L"正在準備重新啟動…", L"Preparing to restart…"};
+inline constexpr Text currentVersion{L"当前版本  v", L"目前版本  v", L"Current version  v"};
+inline constexpr Text upToDate{L"已是最新版本", L"已是最新版本", L"You're up to date"};
+inline constexpr Text newVersion{L"发现新版本  v", L"發現新版本  v", L"Update available  v"};
+inline constexpr Text notes{L"版本说明", L"版本說明", L"Release notes"};
+inline constexpr Text later{L"稍后", L"稍後", L"Later"};
+inline constexpr Text startUpdate{L"开始更新\n校验后自动重启，保留待办和设置。", L"開始更新\n驗證後自動重新啟動，保留待辦和設定。",
+                                  L"Start update\nRestart after verification. Your tasks and settings are kept."};
+inline constexpr Text ignoreVersion{L"忽略此版本\n有更新版本时再提醒。", L"忽略此版本\n有更新版本時再提醒。",
+                                    L"Skip this version\nNotify me about newer releases."};
+inline constexpr Text stopUpdates{L"不再提示\n改为仅手动检查，可在右键菜单中重新开启。", L"不再提示\n改為僅手動檢查，可在右鍵選單中重新開啟。",
+                                  L"Don't remind me again\nSwitch to manual checks. Change this in the context menu."};
+inline constexpr Text updateError{L"检查更新失败", L"檢查更新失敗", L"Could not check for updates"};
+inline constexpr Text installError{L"无法安装更新，原程序已保留。", L"無法安裝更新，原程式已保留。", L"Could not install the update. Your app is unchanged."};
+inline constexpr Text noPackage{L"此版本没有可验证的 Windows x64 更新包。", L"此版本沒有可驗證的 Windows x64 更新套件。",
+                               L"This release has no verifiable Windows x64 package."};
+inline constexpr Text updateSaveError{L"无法保存更新设置，请检查数据目录的写入权限。", L"無法儲存更新設定，請檢查資料目錄的寫入權限。",
+                                      L"Could not save update settings. Check write access to your data folder."};
 inline constexpr Text tip{L"桌面待办 · 右键打开菜单", L"桌面待辦 · 按右鍵開啟選單", L"DesktopTodoBoard · Right-click for menu"};
 inline constexpr Text clickTip{L"桌面待办 · 右键此图标可关闭鼠标穿透", L"桌面待辦 · 按右鍵可關閉滑鼠穿透", L"DesktopTodoBoard · Right-click here to turn off click-through"};
 inline constexpr Text list{L"待办清单", L"待辦清單", L"To-do list"};

@@ -41,12 +41,17 @@ jobs:
             throw "标签 $tag 已存在，请使用新版本号。"
           }
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "DESKTOP_TODO_VERSION=$($tag.Substring(1))" >> $env:GITHUB_ENV
 
       - name: 构建并测试 Windows x64
         run: .\build.cmd
 
       - name: 打包并生成 SHA-256 校验文件
         run: |
+          $actual = (Get-Item dist\DesktopTodoBoard.exe).VersionInfo.ProductVersion
+          if ($actual -ne $env:DESKTOP_TODO_VERSION) {
+            throw "程序版本 $actual 与发布标签 $env:RELEASE_TAG 不一致。"
+          }
           $zip = "DesktopTodoBoard-$env:RELEASE_TAG-windows-x64.zip"
           Compress-Archive -Path dist\* -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()

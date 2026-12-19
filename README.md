@@ -88,6 +88,14 @@ Right-click the panel or tray icon, or click **…** at the top right of the pan
 - **Language / 语言** offers **Use system language**, **简体中文**, **繁體中文**, and **English**. Changes take effect immediately and leave task text unchanged. By default, the app follows the Windows display language and uses English on systems with a non-Chinese display language.
 - **About** shows app information and open-source licenses. **Project website (GitHub)** opens the [DesktopTodoBoard project page](https://github.com/CandyTek/DesktopTodoBoard) in your default browser.
 
+## Updates
+
+Right-click the panel or tray icon and choose **Check for updates…**. Under **Update frequency**, choose **Weekly** (default), **Daily**, or **Manual only**. The first automatic check runs about 20 seconds after launch if due. Checks continue while the app stays open, seven days or 24 hours after the last check. Manual mode disables automatic network checks.
+
+Expand **Release notes** to see what changed. **Start update** downloads the package, verifies it, and restarts the app. **Skip this version** suppresses automatic reminders for that release. **Don't remind me again** switches to manual checks. Re-enable automatic checks from the same menu. Manual checks still show skipped versions.
+
+The app checks stable GitHub Releases and accepts only the matching Windows x64 ZIP from this repository. It verifies the download size and GitHub's SHA-256 digest. No tasks or settings are sent. Installation requires Windows PowerShell and write access to the app folder. Only the executable is replaced. The app keeps its filename, custom `--data` directory, and panel visibility. You can also download a replacement from the [latest release](https://github.com/CandyTek/DesktopTodoBoard/releases/latest).
+
 ## Data and backups
 
 Right-click the panel or tray icon and choose **Open data folder** to see the active folder. The default folder is `%LOCALAPPDATA%\DesktopTodoBoard\`. It contains the UTF-8 task list `board.md`, the previous version `board.md.bak`, and `settings.ini`, which stores the layout, window modes, section collapse states, shortcuts, theme, and language preferences.
@@ -130,6 +138,8 @@ The script builds the x64 Release executable, runs CTest, and copies the executa
 
 From the repository root, run `.\build\Release\BoardTests.exe --preview` to regenerate the preview with sample tasks. Use `--check-import` to inspect the current user's legacy list without modifying it.
 
+On first configuration CMake downloads and verifies a pinned copy of the updater. To use a local checkout, pass `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=path` when configuring CMake. The default version comes from `CMakeLists.txt`. The release workflow embeds the three numeric components of the tag and checks the executable's version before packaging it.
+
 ## Publishing a Windows release manually
 
 Open [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml), click **Run workflow**, leave `main` selected, and click **Run workflow** again to confirm.
@@ -138,8 +148,9 @@ Leave the version blank to generate a tag in the format `vYEAR.MONTH.RUN_NUMBER`
 
 ## Implementation and licensing
 
-DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker and DeskNote offline. Both licenses are embedded in the executable.
+DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker, DeskNote, and the updater offline. All three licenses are embedded in the executable.
 
 - DesktopTodoBoard is based on [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) and retains its [MIT license](LICENSE). A single task list replaces the multiple sticky note windows. Rendering, input handling, reordering, and storage have been rewritten.
 - Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). In desktop mode the panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
-- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, and pointer detection and animation while docked.
+- Updates use [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater). Its MIT license is included as `LICENSE-Autoupdater` in the release archive.
+- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, edge detection and animation, and scheduled update checks.
