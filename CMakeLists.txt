@@ -11,7 +11,7 @@ if(MSVC)
     add_compile_options(/utf-8 /W4 /permissive- /EHsc)
 endif()
 
-add_library(board STATIC src/store.cpp src/panel.cpp src/preferences.cpp)
+add_library(board STATIC src/store.cpp src/panel.cpp src/preferences.cpp src/docking.cpp)
 target_link_libraries(board PUBLIC user32 gdi32 gdiplus shell32 ole32)
 target_include_directories(board PUBLIC src)
 add_executable(DesktopTodoBoard WIN32 src/main.cpp src/dialogs.cpp src/app.rc)

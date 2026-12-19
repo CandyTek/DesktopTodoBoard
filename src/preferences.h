@@ -1,6 +1,8 @@
 #pragma once
+#include "docking.h"
 #include "labels.h"
 #include "store.h"
+#include <commctrl.h>
 #include <filesystem>
 
 struct Theme {
@@ -11,8 +13,15 @@ struct Theme {
     static COLORREF colorRef(DWORD rgb) { return RGB(rgb >> 16, rgb >> 8, rgb); }
 };
 
+struct WindowModes {
+    bool alwaysOnTop = false, clickThrough = false, edgeMode = false;
+    DockEdge edge = DockEdge::none;
+    DockRange range;
+};
+
 struct Preferences {
     Theme theme;
+    WindowModes modes;
     Language language = Language::system;
     static constexpr int defaultCollapsed = 1 << int(Group::completed);
     int collapsed = defaultCollapsed;
@@ -20,6 +29,9 @@ struct Preferences {
     void toggleFold(Group group) { collapsed ^= 1 << int(group); }
     WORD quickKey = 0; // HKM_GETHOTKEY format
     bool quickEnabled = false;
+    static constexpr WORD defaultRaiseKey = MAKEWORD('T', HOTKEYF_CONTROL | HOTKEYF_ALT);
+    WORD raiseKey = defaultRaiseKey;
+    bool raiseEnabled = true;
     LPCWSTR tr(const label::Text &text) const { return text.get(language); }
     void loadPreferences(const std::filesystem::path &ini);
     bool savePreferences(const std::filesystem::path &ini) const;

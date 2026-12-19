@@ -233,6 +233,63 @@ void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs) {
     Graphics(item.hDC).DrawImage(&surface, item.rcItem.left, item.rcItem.top, w, h);
 }
 
+namespace {
+// Integer rectangles keep even a one-pixel strip crisp at fractional DPI scales.
+void paintStrip(Graphics &g, const Theme &theme, RECT bounds, float scale) {
+    int w = bounds.right - bounds.left, h = bounds.bottom - bounds.top;
+    int grip = std::min(int(76 * scale), std::max(1, std::max(w, h) / 3));
+    int gripW = w > h ? grip : w, gripH = h > w ? grip : h;
+    SolidBrush background(tint(theme.background, 150)), accent(tint(theme.accent));
+    g.FillRectangle(&background, bounds.left, bounds.top, w, h);
+    g.FillRectangle(&accent, bounds.left + (w - gripW) / 2, bounds.top + (h - gripH) / 2, gripW, gripH);
+}
+} // namespace
+
+void drawDockSample(const DRAWITEMSTRUCT &item, const Preferences &prefs, const DockRange &range) {
+    int w = item.rcItem.right - item.rcItem.left, h = item.rcItem.bottom - item.rcItem.top;
+    int dpi = int(GetDpiForWindow(item.hwndItem));
+    float scale = dpi / 96.f;
+    DockEdge edge = prefs.modes.edge == DockEdge::none ? DockEdge::right : prefs.modes.edge;
+    auto band = [&](int depth) {
+        return dockBand({0, 0}, {w, h}, edge, MulDiv(depth, dpi, 96), range.lengthPercent);
+    };
+    Bitmap sample(w, h, PixelFormat32bppPARGB);
+    {
+        Graphics g(&sample);
+        g.Clear(Color(0xffe9eff6));
+        SolidBrush paper(0xffffffff), line(0xffc9d5e3);
+        g.FillRectangle(&paper, w / 6, h / 4, 2 * w / 3, h / 2);
+        for (int i = 0; i < 3; ++i)
+            g.FillRectangle(&line, w / 4, h * (7 + i * 3) / 20, i == 2 ? w / 3 : w / 2, h / 28);
+
+        RECT zone = band(range.depth);
+        Rect highlight(zone.left, zone.top, zone.right - zone.left, zone.bottom - zone.top);
+        SolidBrush blue(0x99509eff);
+        // When the strip covers the entire hover area, overlay the blue tint.
+        if (range.depth > range.strip) g.FillRectangle(&blue, highlight);
+        paintStrip(g, prefs.theme, band(range.strip), scale);
+        if (range.depth <= range.strip) g.FillRectangle(&blue, highlight);
+
+        // Point toward the docked edge, keeping the cursor inside the preview.
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.TranslateTransform((zone.left + zone.right) / 2.f, (zone.top + zone.bottom) / 2.f);
+        g.ScaleTransform(edge == DockEdge::right ? -scale : scale, edge == DockEdge::bottom ? -scale : scale);
+        PointF cursor[] = {{0, 0}, {0, 17}, {4, 13}, {8, 21}, {12, 19}, {8, 11}, {15, 11}};
+        Pen outline(0xff20334c, 1.5f);
+        outline.SetLineJoin(LineJoinRound);
+        g.FillPolygon(&paper, cursor, int(std::size(cursor)));
+        g.DrawPolygon(&outline, cursor, int(std::size(cursor)));
+    }
+    Graphics(item.hDC).DrawImage(&sample, item.rcItem.left, item.rcItem.top, w, h);
+}
+
+void Panel::paintEdge(void *pixels, int w, int h, float scale) const {
+    Bitmap surface(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(pixels));
+    Graphics g(&surface);
+    g.Clear(Color(0u));
+    paintStrip(g, theme, {0, 0, w, h}, scale);
+}
+
 void Panel::paint(void *pixels, int w, int h, float scale) const {
     const auto &current = board();
     Bitmap surface(w, h, w * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(pixels));

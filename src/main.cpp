@@ -1,5 +1,5 @@
 // Adapted from LightSticker (LICENSE). Desktop ownership follows DeskNote
-// (LICENSE-DeskNote). Keep the panel above the wallpaper and below apps.
+// (LICENSE-DeskNote). By default the panel sits between the wallpaper and apps.
 #include "panel.h"
 #include "dialogs.h"
 #include <windowsx.h>
@@ -18,6 +18,8 @@
 namespace {
 constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
 constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3, kQuickAdd = WM_APP + 4;
+constexpr UINT kCheckRaise = WM_APP + 5;
+constexpr UINT_PTR kAttachTimer = 1, kScrollTimer = 2, kDockTimer = 3;
 const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
 struct Application {
@@ -25,7 +27,12 @@ struct Application {
     Store store;
     fs::path ini, customData;
     HWND window{}, editor{}, edit{};
-    WORD registeredKey{};
+    WORD registeredKey{}, registeredRaise{};
+    bool temporary = false, previouslyHidden = false, deactivated = false;
+    HWND previousForeground{};
+    DockSlide slide;
+    UINT dockInterval = 0;
+    HBITMAP slideImage{};
     bool quick = false;
     HWND previousWindow{};
     RECT quickArea{};
@@ -40,12 +47,17 @@ struct Application {
     bool composing = false, finishing = false, moving = false, menuOpen = false;
     int px(int value) const { return MulDiv(value, dpi, 96); }
     int dip(int value) const { return MulDiv(value, 96, dpi); }
+    SIZE size() const { return {px(panel.width), px(panel.height())}; }
+    bool onTop() const { return temporary || panel.modes.alwaysOnTop || panel.modes.edge != DockEdge::none; }
+    bool transparent() const { return panel.modes.clickThrough && !temporary; }
+    bool busy() const { return edit || finishing || menuOpen || GetCapture() == window || !IsWindowEnabled(window); }
 } app;
 Panel &p = app.panel;
 
-bool applyHotkey(WORD key) {
-    if (app.registeredKey == key) return true;
+bool applyHotkey(WORD &registered, WORD key) {
+    if (registered == key) return true;
     if (key) {
+        if (key == app.registeredKey || key == app.registeredRaise) return false;
         BYTE vk = LOBYTE(key), flags = HIBYTE(key);
         if (!vk || vk == VK_F12 || (flags & ~(HOTKEYF_CONTROL | HOTKEYF_ALT | HOTKEYF_SHIFT | HOTKEYF_EXT)))
             return false;
@@ -57,12 +69,15 @@ bool applyHotkey(WORD key) {
         // Reserve the new combination first so a conflict leaves the old shortcut working.
         if (!RegisterHotKey(app.window, key, mods, vk)) return false;
     }
-    if (app.registeredKey) UnregisterHotKey(app.window, app.registeredKey);
-    app.registeredKey = key;
+    if (registered) UnregisterHotKey(app.window, registered);
+    registered = key;
     return true;
 }
 
-void tray(DWORD op) {
+bool applyQuickKey(WORD key) { return applyHotkey(app.registeredKey, key); }
+bool applyRaiseKey(WORD key) { return applyHotkey(app.registeredRaise, key); }
+
+void tray(DWORD op, const label::Text *failedShortcut = nullptr) {
     NOTIFYICONDATAW n{};
     n.cbSize = sizeof(n);
     n.uID = 1;
@@ -70,19 +85,42 @@ void tray(DWORD op) {
     n.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON;
     n.uCallbackMessage = kTray;
     n.hIcon = LoadIconW(app.instance, MAKEINTRESOURCEW(1));
-    wcscpy_s(n.szTip, p.tr(label::tip));
+    wcscpy_s(n.szTip, p.tr(p.modes.clickThrough ? label::clickTip : label::tip));
+    if (failedShortcut) {
+        n.uFlags |= NIF_INFO;
+        n.dwInfoFlags = NIIF_WARNING;
+        wcscpy_s(n.szInfoTitle, p.tr(*failedShortcut));
+        wcscpy_s(n.szInfo, p.tr(label::keyError));
+    }
     Shell_NotifyIconW(op, &n);
 }
 
-void attach() {
-    HWND shell = FindWindowW(L"Progman", nullptr);
-    if (!shell) {
-        SetTimer(app.window, 1, 2000, nullptr);
-        return;
+void updateDockTimer() {
+    bool active = p.modes.edge != DockEdge::none && !app.temporary && IsWindowVisible(app.window);
+    UINT interval = active ? (app.slide.moving() ? 15 : 80) : 0;
+    if (interval == app.dockInterval) return;
+    if (interval) SetTimer(app.window, kDockTimer, interval, nullptr);
+    else KillTimer(app.window, kDockTimer);
+    app.dockInterval = interval;
+}
+
+void applyWindowModes() {
+    // A topmost panel must be independent of Explorer's desktop window.
+    bool top = app.onTop();
+    HWND shell = top ? nullptr : FindWindowW(L"Progman", nullptr);
+    if (!top && !shell) SetTimer(app.window, kAttachTimer, 2000, nullptr);
+    else KillTimer(app.window, kAttachTimer);
+    if (GetWindow(app.window, GW_OWNER) != shell)
+        SetWindowLongPtrW(app.window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shell));
+    auto style = GetWindowLongPtrW(app.window, GWL_EXSTYLE);
+    auto next = app.transparent() ? style | WS_EX_TRANSPARENT : style & ~LONG_PTR(WS_EX_TRANSPARENT);
+    if (next != style) {
+        SetWindowLongPtrW(app.window, GWL_EXSTYLE, next);
+        p.hot = {};
     }
-    KillTimer(app.window, 1);
-    SetWindowLongPtrW(app.window, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(shell));
-    SetWindowPos(app.window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(app.window, top ? HWND_TOPMOST : HWND_BOTTOM, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    updateDockTimer();
 }
 
 void saveSettings() {
@@ -125,7 +163,10 @@ void loadSettings(bool reset = false) {
     p.width = std::clamp(get(L"Width", 1000), 360, 3000);
     p.locked = get(L"Locked", 0) != 0;
     p.compact = get(L"Compact", 0) != 0;
-    if (reset) p.collapsed = Preferences::defaultCollapsed;
+    if (reset) {
+        p.collapsed = Preferences::defaultCollapsed;
+        p.modes = {};
+    }
     if (!reset)
         p.spaces.active = std::clamp(get(L"Workspace", 0), 0, p.spaces.size() - 1);
     p.showArrows = get(L"ShowArrows", 0) != 0;
@@ -139,22 +180,18 @@ void loadSettings(bool reset = false) {
 
 // Repaint only on changes. The compositor retains the finished pixels.
 void redraw() {
+    if (app.slideImage) DeleteObject(std::exchange(app.slideImage, nullptr));
     InvalidateRect(app.window, nullptr, FALSE);
 }
 
-void layout() {
-    auto area = workArea(app.pos);
-    p.width = std::min(p.width, std::max(360, app.dip(area.right - area.left)));
-    p.capacity = std::clamp((app.dip(area.bottom - area.top) - p.top() - 72) / p.line(), 1, app.maxRows);
-    p.first = std::clamp(p.first, 0, p.lines() - p.shown());
-    auto &pos = app.pos;
-    pos.x = std::clamp(pos.x, area.left, std::max(area.left, area.right - app.px(p.width)));
-    pos.y = std::clamp(pos.y, area.top, std::max(area.top, area.bottom - app.px(p.height())));
-    redraw();
-}
-
 bool draw() {
-    SIZE size{app.px(p.width), app.px(p.height())};
+    SIZE size = app.size();
+    const auto &range = p.modes.range;
+    auto frame = app.slide.frame(app.pos, size, p.modes.edge, app.px(range.strip), range.lengthPercent);
+    if (app.slide.folded()) {
+        size = frame.size;
+        if (app.slideImage) DeleteObject(std::exchange(app.slideImage, nullptr));
+    }
     BITMAPINFO info{};
     auto &h = info.bmiHeader;
     h.biSize = sizeof(h);
@@ -164,20 +201,118 @@ bool draw() {
     h.biBitCount = 32;
     HDC dc = CreateCompatibleDC(nullptr);
     void *pixels = nullptr;
-    HBITMAP surface = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    // During a slide only the crop changes. Reuse the rendered task list.
+    HBITMAP surface = std::exchange(app.slideImage, nullptr);
+    if (!surface) surface = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     bool ok = false;
     if (surface && dc) {
-        p.paint(pixels, size.cx, size.cy, app.dpi / 96.f);
+        if (pixels) {
+            if (app.slide.folded()) p.paintEdge(pixels, size.cx, size.cy, app.dpi / 96.f);
+            else p.paint(pixels, size.cx, size.cy, app.dpi / 96.f);
+        }
         HGDIOBJ previous = SelectObject(dc, surface);
         BLENDFUNCTION alpha{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        POINT origin{};
-        ok =
-            UpdateLayeredWindow(app.window, nullptr, &app.pos, &size, dc, &origin, 0, &alpha, ULW_ALPHA) != 0;
+        ok = UpdateLayeredWindow(app.window, nullptr, &frame.pos, &frame.size, dc, &frame.source,
+                                 0, &alpha, ULW_ALPHA) != 0;
         SelectObject(dc, previous);
     }
-    DeleteObject(surface);
+    if (ok && app.slide.moving() && !app.slide.folded()) app.slideImage = surface;
+    else DeleteObject(surface);
     DeleteDC(dc);
     return ok;
+}
+
+void expandDock() {
+    bool clipped = !app.slide.open();
+    app.slide = {};
+    if (clipped) {
+        // An obscured window may not receive WM_PAINT until it is uncovered.
+        // Restore the layered window's full bounds before changing its Z order.
+        redraw();
+        draw();
+    }
+}
+
+void layoutAt(POINT monitorPoint, bool snap) {
+    auto area = workArea(monitorPoint);
+    p.width = std::min(p.width, std::max(360, app.dip(area.right - area.left)));
+    p.capacity = std::clamp((app.dip(area.bottom - area.top) - p.top() - 72) / p.line(), 1, app.maxRows);
+    p.first = std::clamp(p.first, 0, p.lines() - p.shown());
+    if (snap)
+        p.modes.edge = p.modes.edgeMode ? nearestEdge(area, app.pos, app.size(), app.px(28)) : DockEdge::none;
+    app.pos = fitPanel(area, app.pos, app.size(), p.modes.edge);
+    if (snap) {
+        expandDock();
+        applyWindowModes();
+    }
+    redraw();
+}
+
+void layout() { layoutAt(app.pos, false); }
+
+void pollDock() {
+    if (!app.dockInterval) return;
+    if (app.busy()) {
+        app.slide.pause();
+        return;
+    }
+    POINT cursor{};
+    RECT panel{};
+    if (!GetCursorPos(&cursor)) return;
+    if (app.slide.folded()) {
+        // Detect hover beyond the thin visible strip without intercepting clicks there.
+        const auto &range = p.modes.range;
+        panel = dockBand(app.pos, app.size(), p.modes.edge, app.px(range.depth), range.lengthPercent);
+    } else if (!GetWindowRect(app.window, &panel)) return;
+    if (app.slide.tick(GetTickCount64(), PtInRect(&panel, cursor) != FALSE)) {
+        p.hot = {};
+        draw();
+        updateDockTimer();
+    }
+}
+
+void showPanel(bool visible) {
+    if (visible) expandDock();
+    redraw();
+    ShowWindow(app.window, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
+    updateDockTimer();
+}
+
+void endTemporary(bool restoreFocus) {
+    if (!app.temporary) return;
+    app.temporary = false;
+    if (restoreFocus && GetForegroundWindow() == app.window && IsWindow(app.previousForeground))
+        SetForegroundWindow(app.previousForeground);
+    if (app.previouslyHidden) showPanel(false);
+    applyWindowModes();
+    redraw();
+}
+
+void checkDeactivation() {
+    // Let the current capture, menu command or edit finish before hiding its owner.
+    if (app.temporary && app.deactivated) PostMessageW(app.window, kCheckRaise, 0, 0);
+}
+
+void toggleTemporary() {
+    if (app.busy()) return;
+    if (app.temporary) {
+        endTemporary(true);
+        return;
+    }
+    app.previousForeground = GetForegroundWindow();
+    app.previouslyHidden = !IsWindowVisible(app.window);
+    app.deactivated = false;
+    app.temporary = true;
+    applyWindowModes();
+    showPanel(true);
+    SetForegroundWindow(app.window);
+    SetFocus(app.window);
+}
+
+void togglePanel() {
+    bool show = !IsWindowVisible(app.window);
+    endTemporary(false);
+    showPanel(show);
 }
 
 bool commit(Workspaces next, int select) {
@@ -206,7 +341,7 @@ bool commit(Workspaces next, int select) {
 
 void reload() {
     // Popup commands refer to row and workspace indices from when the menu opened.
-    if (app.edit || app.menuOpen || GetCapture() == app.window || !IsWindowEnabled(app.window))
+    if (app.busy())
         return;
     try {
         auto next = app.store.reload();
@@ -262,6 +397,7 @@ bool finishEdit(bool save) {
     DestroyWindow(std::exchange(app.editor, nullptr));
     DeleteObject(std::exchange(app.font, nullptr));
     app.quick = app.composing = app.finishing = false;
+    checkDeactivation();
     return true;
 }
 
@@ -579,13 +715,27 @@ void applyLanguage() {
     redraw();
 }
 
+std::wstring shortcutName(WORD key) {
+    BYTE flags = HIBYTE(key);
+    std::wstring result;
+    if (flags & HOTKEYF_CONTROL) result += L"Ctrl+";
+    if (flags & HOTKEYF_ALT) result += L"Alt+";
+    if (flags & HOTKEYF_SHIFT) result += L"Shift+";
+    LONG scan = LONG(MapVirtualKeyW(LOBYTE(key), MAPVK_VK_TO_VSC) << 16);
+    if (flags & HOTKEYF_EXT) scan |= 1 << 24;
+    wchar_t name[64]{};
+    if (!GetKeyNameTextW(scan, name, int(std::size(name)))) return {};
+    return result + name;
+}
+
 void menu(int i) {
     if (app.edit && !finishEdit(true))
         return;
     enum Command {
         Add = 1, Edit, Remove, Restore, Filter, Pin, Planning, Arrows, EditButton, ConfirmDelete,
         Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance, Hotkey,
-        About, Website, System, Simplified, Traditional, English, FirstDestination
+        About, Website, AlwaysOnTop, ClickThrough, EdgeMode, EdgeRange, RaiseKey,
+        System, Simplified, Traditional, English, FirstDestination
     };
     HMENU m = CreatePopupMenu();
     auto item = [&](Command cmd, const label::Text &text, bool checked = false, bool enabled = true) {
@@ -617,6 +767,10 @@ void menu(int i) {
     AppendMenuW(options, p.confirmDelete ? MF_CHECKED : 0, ConfirmDelete, p.tr(label::confirmDelete));
     AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(options), p.tr(label::options));
     divider();
+    item(AlwaysOnTop, label::alwaysOnTop, p.modes.alwaysOnTop);
+    item(ClickThrough, label::clickThrough, p.modes.clickThrough);
+    item(EdgeMode, label::edgeMode, p.modes.edgeMode);
+    item(EdgeRange, label::edgeRange);
     item(Compact, label::compact, p.compact);
     item(Lock, label::lock, p.locked);
     item(Reset, label::reset);
@@ -625,6 +779,9 @@ void menu(int i) {
     bool enabled = !shortcut.empty() && GetFileAttributesW(shortcut.c_str()) != INVALID_FILE_ATTRIBUTES;
     item(Startup, label::startup, enabled);
     item(Hotkey, label::hotkey, app.registeredKey != 0);
+    std::wstring raise = p.tr(label::raiseHotkey);
+    if (app.registeredRaise) raise += L"\t" + shortcutName(app.registeredRaise);
+    AppendMenuW(m, app.registeredRaise ? MF_CHECKED : MF_STRING, RaiseKey, raise.c_str());
     item(Appearance, label::theme);
     HMENU languages = CreatePopupMenu();
     AppendMenuW(languages, MF_STRING, System, p.tr(label::system));
@@ -657,7 +814,10 @@ void menu(int i) {
     }
     switch (id) {
     case Hotkey:
-        if (editHotkey(app.window, p, applyHotkey)) saveSettings();
+        if (editHotkey(app.window, p, applyQuickKey)) saveSettings();
+        return;
+    case RaiseKey:
+        if (editHotkey(app.window, p, applyRaiseKey, true)) saveSettings();
         return;
     case Startup:
         if (!setStartup(shortcut, !enabled, app.customData))
@@ -690,7 +850,7 @@ void menu(int i) {
         openWebsite(app.window, p);
         return;
     case Add:
-        ShowWindow(app.window, SW_SHOWNOACTIVATE);
+        showPanel(true);
         beginEdit(-1);
         return;
     case Edit:
@@ -722,6 +882,29 @@ void menu(int i) {
     case ConfirmDelete:
         p.confirmDelete = !p.confirmDelete;
         break;
+    case AlwaysOnTop:
+        p.modes.alwaysOnTop = !p.modes.alwaysOnTop;
+        app.temporary = false;
+        applyWindowModes();
+        break;
+    case ClickThrough:
+        p.modes.clickThrough = !p.modes.clickThrough;
+        if (p.modes.clickThrough) app.temporary = false;
+        applyWindowModes();
+        tray(NIM_MODIFY);
+        break;
+    case EdgeMode:
+        p.modes.edgeMode = !p.modes.edgeMode;
+        layoutAt(app.pos, true);
+        saveSettings();
+        return;
+    case EdgeRange:
+        if (editDockRange(app.window, p)) {
+            app.slide.pause();
+            if (app.slide.folded()) draw();
+            saveSettings();
+        }
+        return;
     case Compact:
         p.compact = !p.compact;
         break;
@@ -729,9 +912,13 @@ void menu(int i) {
         p.locked = !p.locked;
         break;
     case Reset:
+        app.temporary = false;
         loadSettings(true);
-        ShowWindow(app.window, SW_SHOWNOACTIVATE);
-        break;
+        layoutAt(app.pos, true);
+        tray(NIM_MODIFY);
+        showPanel(true);
+        saveSettings();
+        return;
     case Licenses:
         showLicenses(app.window, p);
         return;
@@ -748,7 +935,7 @@ void menu(int i) {
         PostMessageW(app.window, WM_CLOSE, 0, 0);
         return;
     case Toggle:
-        ShowWindow(app.window, IsWindowVisible(app.window) ? SW_HIDE : SW_SHOWNOACTIVATE);
+        togglePanel();
         return;
     default:
         return;
@@ -758,7 +945,7 @@ void menu(int i) {
 }
 
 void keyDown(WPARAM key) {
-    if (app.edit || GetCapture() == app.window)
+    if (app.edit || GetCapture() == app.window || app.transparent() || !app.slide.open())
         return;
     bool ctrl = GetKeyState(VK_CONTROL) < 0;
     int i = p.selected;
@@ -775,6 +962,10 @@ void keyDown(WPARAM key) {
     else if (key == VK_F5)
         reload();
     else if (key == VK_ESCAPE) {
+        if (app.temporary) {
+            endTemporary(true);
+            return;
+        }
         p.selected = -1;
         redraw();
     } else if (key == VK_UP || key == VK_DOWN) {
@@ -845,7 +1036,7 @@ void mouseMove(LPARAM lp) {
                                                    0, p.shown() - 1));
             if (p.target != index) {
                 if (p.dragging < 0 && p.shown() < p.lines())
-                    SetTimer(app.window, 2, 115, nullptr);
+                    SetTimer(app.window, kScrollTimer, 115, nullptr);
                 p.dragging = app.pressed.index;
                 p.target = index;
                 redraw();
@@ -862,14 +1053,14 @@ void mouseMove(LPARAM lp) {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == shellReady) {
-        attach();
+        applyWindowModes();
         tray(NIM_ADD);
         return 0;
     }
     switch (msg) {
     case WM_WINDOWPOSCHANGING: {
         auto *pos = reinterpret_cast<WINDOWPOS *>(lp);
-        if (!(pos->flags & SWP_NOZORDER))
+        if (!app.onTop() && !(pos->flags & SWP_NOZORDER))
             pos->hwndInsertAfter = HWND_BOTTOM;
         break;
     }
@@ -880,23 +1071,35 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ENTERMENULOOP:
     case WM_EXITMENULOOP:
         app.menuOpen = msg == WM_ENTERMENULOOP;
+        app.slide.pause();
+        if (!app.menuOpen) checkDeactivation();
         break;
+    case WM_ACTIVATEAPP:
+        // Switching to our editor or a modal dialog keeps the temporary pin.
+        app.deactivated = !wp;
+        checkDeactivation();
+        break;
+    case WM_ENABLE:
+        if (wp) checkDeactivation();
+        break;
+    case kCheckRaise:
+        if (app.temporary && app.deactivated && !app.busy()) endTemporary(false);
+        return 0;
     case WM_TIMER:
-        if (wp == 1)
-            attach();
-        if (wp == 2)
-            dragScroll();
+        if (wp == kAttachTimer) applyWindowModes();
+        if (wp == kScrollTimer) dragScroll();
+        if (wp == kDockTimer) pollDock();
         return 0;
     case WM_HOTKEY:
         if (app.registeredKey && wp == app.registeredKey) quickAdd();
+        if (app.registeredRaise && wp == app.registeredRaise) toggleTemporary();
         return 0;
     case kQuickAdd:
         quickAdd();
         return 0;
     case kReload:
         reload();
-        if (wp)
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if (wp) showPanel(true);
         return 0;
     case kFinish:
         if (app.edit && app.edit == reinterpret_cast<HWND>(lp))
@@ -906,8 +1109,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!IsWindowEnabled(hwnd)) return 0;
         if (lp == WM_RBUTTONUP)
             menu(-1);
-        if (lp == WM_LBUTTONUP)
-            ShowWindow(hwnd, IsWindowVisible(hwnd) ? SW_HIDE : SW_SHOWNOACTIVATE);
+        if (lp == WM_LBUTTONUP) togglePanel();
         return 0;
     case WM_SETTINGCHANGE:
         if (app.window && p.language == Language::system)
@@ -941,6 +1143,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_LBUTTONDOWN: {
+        if (!app.slide.open()) {
+            showPanel(true);
+            return 0;
+        }
         if (app.edit) {
             finishEdit(true);
             return 0;
@@ -955,13 +1161,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_LBUTTONDBLCLK: {
+        if (!app.slide.open()) return 0;
         Hit h = hitAt(lp);
         if (h.action == Action::row)
             beginEdit(h.index);
         return 0;
     }
     case WM_MOUSEMOVE:
-        mouseMove(lp);
+        if (app.slide.open()) mouseMove(lp);
         return 0;
     case WM_MOUSELEAVE:
         p.hot = {};
@@ -973,10 +1180,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         Hit h = app.pressed;
         int from = p.dragging, to = p.target;
         ReleaseCapture();
-        if (h.action == Action::header || h.action == Action::grip) {
-            layout();
-            saveSettings();
-        } else if (from >= 0) {
+        if (h.action == Action::header || h.action == Action::grip) return 0;
+        if (from >= 0) {
             if (hitAt(lp).index >= 0)
                 reorder(from, to);
         } else if (h == hitAt(lp)) {
@@ -987,15 +1192,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
-    case WM_CAPTURECHANGED:
-        KillTimer(hwnd, 2);
+    case WM_CAPTURECHANGED: {
+        KillTimer(hwnd, kScrollTimer);
+        bool moved = app.moving, resized = app.pressed.action == Action::grip;
         app.pressed = {};
         app.moving = false;
         p.dragging = p.target = -1;
-        redraw();
+        if (moved || resized) {
+            POINT monitorPoint = app.pos;
+            if (moved) GetCursorPos(&monitorPoint);
+            layoutAt(monitorPoint, moved);
+            saveSettings();
+        } else redraw();
+        checkDeactivation();
         return 0;
+    }
     case WM_MOUSEWHEEL: {
-        if (app.edit || GetCapture() == hwnd)
+        if (app.edit || GetCapture() == hwnd || app.transparent() || !app.slide.open())
             return 0;
         app.wheel += GET_WHEEL_DELTA_WPARAM(wp);
         int ticks = app.wheel / WHEEL_DELTA;
@@ -1016,7 +1229,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_RBUTTONUP:
         if (GetCapture() != hwnd)
-            menu(hitAt(lp).index);
+            menu(app.slide.open() ? hitAt(lp).index : -1);
         return 0;
     case WM_KEYDOWN:
         keyDown(wp);
@@ -1026,7 +1239,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
-        applyHotkey(0);
+        applyQuickKey(0);
+        applyRaiseKey(0);
+        if (app.slideImage) DeleteObject(std::exchange(app.slideImage, nullptr));
         tray(NIM_DELETE);
         PostQuitMessage(0);
         return 0;
@@ -1076,14 +1291,15 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick) {
                                  app.pos.y, 1, 1, nullptr, nullptr, instance, nullptr);
     if (!app.window)
         return 1;
-    attach();
+    applyWindowModes();
     layout();
     if (!draw())
         return 1;
-    if (!quick) ShowWindow(app.window, SW_SHOWNOACTIVATE);
+    if (!quick) showPanel(true);
     tray(NIM_ADD);
-    if (p.quickEnabled && !applyHotkey(p.quickKey))
+    if (p.quickEnabled && !applyQuickKey(p.quickKey))
         MessageBoxW(app.window, p.tr(label::keyError), p.tr(label::quickAdd), MB_ICONWARNING);
+    if (p.raiseEnabled && !applyRaiseKey(p.raiseKey)) tray(NIM_MODIFY, &label::raiseHotkey);
     if (quick) quickAdd();
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

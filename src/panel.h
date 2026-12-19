@@ -3,6 +3,7 @@
 #include "preferences.h"
 
 void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs);
+void drawDockSample(const DRAWITEMSTRUCT &item, const Preferences &prefs, const DockRange &range);
 
 enum class Action { none, header, more, add, filter, restore, grip, row, check, up, down, edit, remove,
                     section, pin, planning, previous, workspace, next };
@@ -52,4 +53,5 @@ struct Panel : Preferences {
     void reveal(int i);
     Hit hit(int x, int y) const;
     void paint(void *pixels, int w, int h, float scale) const;
+    void paintEdge(void *pixels, int w, int h, float scale) const;
 };

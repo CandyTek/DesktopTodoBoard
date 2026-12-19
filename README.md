@@ -2,7 +2,7 @@
 
 # DesktopTodoBoard
 
-DesktopTodoBoard is a standalone desktop to-do list for 64-bit Windows 10 and 11. Double-click `DesktopTodoBoard.exe` to start it. The panel stays behind regular windows, so press Win+D to see it on your desktop. It has no taskbar button. Use the mint-green check mark in the system tray to show or hide the panel or quit the app.
+DesktopTodoBoard is a standalone desktop to-do list for 64-bit Windows 10 and 11. Double-click `DesktopTodoBoard.exe` to start it. The panel stays behind regular windows by default. Press Win+D to see it on your desktop or Ctrl+Alt+T to bring it to the front temporarily. It has no taskbar button. Use the mint-green check mark in the system tray to show or hide the panel or quit the app.
 
 Download the archive ending in `-windows-x64.zip` from [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases), extract it, and run the executable.
 
@@ -21,6 +21,26 @@ Click the workspace name at the bottom of the panel to switch, create, rename, o
 The sections appear in this order from top to bottom — **Pinned**, **In progress**, **Unplanned**, and **Completed**. Click a heading to collapse or expand a section. Collapsed sections still show the task count. Only **Completed** is collapsed by default. All workspaces share the same collapse settings, which persist across restarts. Empty sections are hidden automatically.
 
 New tasks go into **In progress**. To pin an unfinished task, right-click it and choose **Pin task**. Unpinning returns it to its original section. For unpinned tasks, use the context menu or Ctrl+P to switch between **In progress** and **Unplanned**. Checking a task moves it to **Completed**. Unchecking it restores its previous section and pin status.
+
+## Window controls
+
+Right-click the panel or tray icon to toggle these options. All three start off and keep their settings across restarts.
+
+- **Always on top** keeps the entire panel above regular windows. Turn it off to return an undocked panel to the desktop. The separate **Pin task** command controls task order.
+- **Click-through** sends clicks, right-clicks and scrolling to the window underneath. To turn it off, right-click the check mark in the system tray and uncheck **Click-through**. You can also use the temporary pin shortcut to interact with the panel briefly.
+- **Auto-hide at screen edges** lets you drag the title or empty footer space to any edge of the current display's work area. Release to dock. A panel already near an edge docks when you enable this option. The docked panel stays above other windows and slides into a thin strip when you move the pointer away. Hover in the activation area to bring it back. Drag away from the edge to undock, or uncheck the option to disable docking. Unlock the panel first if its position is locked.
+
+Right-click and choose **Edge activation area…** to preview changes with the sliders. Click **OK** to save or press Esc to cancel. Pixel values follow the display's scaling setting.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| Hover depth | 8 px | How far the hover area extends inward from the work area edge (1–64 px). Outside the visible strip, clicks still reach the window underneath. |
+| Hover length | 100% | The centered portion of the panel edge that responds to hovering (10–100%). Reduce it to avoid triggering the panel near the ends. |
+| Strip width | 2 px | The thickness of the visible strip (1–5 px). Changing this leaves the hover depth unchanged. |
+
+**Temporary pin** uses the global shortcut Ctrl+Alt+T by default. It brings the panel forward even when hidden or collapsed and suspends click-through. Press the shortcut again, press Esc in the panel, or switch to another app to restore the previous settings and visibility. While editing, Esc cancels the edit first.
+
+Choose **Temporary pin shortcut…** to change, disable or clear the shortcut. The menu displays the active key combination. If Quick add already uses Ctrl+Alt+T, it keeps that shortcut. Choose another combination for Temporary pin.
 
 ## Quick add
 
@@ -57,7 +77,7 @@ Right-click the panel or tray icon and choose **Task settings**. By default, **S
 | Change appearance | Hold Ctrl and scroll to adjust text size. Right-click to open **Theme settings**, select **Lock position and size**, or enable **Compact mode** to hide the title bar. |
 | Reload | Press F5 in the panel or run `DesktopTodoBoard.exe --reload`. Finish editing or dragging first. |
 
-Except for the global Quick add shortcut, keyboard shortcuts work only when the panel has focus. Press ↑ or ↓ to select a task and Esc to clear the selection. If the panel moves off-screen, right-click the tray icon and choose **Reset layout**. This also restores the default section collapse settings.
+Except for Temporary pin and Quick add, keyboard shortcuts work only when the panel has focus. Press ↑ or ↓ to select a task and Esc to clear the selection or end a temporary pin. If the panel moves off-screen, right-click the tray icon and choose **Reset layout**. This also restores the default section collapse settings and turns off Always on top, Click-through and Auto-hide at screen edges.
 
 ## Settings
 
@@ -70,7 +90,7 @@ Right-click the panel or tray icon, or click **…** at the top right of the pan
 
 ## Data and backups
 
-Right-click the panel or tray icon and choose **Open data folder** to see the active folder. The default folder is `%LOCALAPPDATA%\DesktopTodoBoard\`. It contains the UTF-8 task list `board.md`, the previous version `board.md.bak`, and `settings.ini`, which stores the layout, section collapse states, shortcut, theme, and language preferences.
+Right-click the panel or tray icon and choose **Open data folder** to see the active folder. The default folder is `%LOCALAPPDATA%\DesktopTodoBoard\`. It contains the UTF-8 task list `board.md`, the previous version `board.md.bak`, and `settings.ini`, which stores the layout, window modes, section collapse states, shortcuts, theme, and language preferences.
 
 When saving the list, the app writes a temporary file before replacing the original. It refuses to overwrite the file if it detects external changes. To restore a backup, quit the app, save a separate copy of the current file, and copy `board.md.bak` to `board.md`.
 
@@ -121,5 +141,5 @@ Leave the version blank to generate a tag in the format `vYEAR.MONTH.RUN_NUMBER`
 DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker and DeskNote offline. Both licenses are embedded in the executable.
 
 - DesktopTodoBoard is based on [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) and retains its [MIT license](LICENSE). A single task list replaces the multiple sticky note windows. Rendering, input handling, reordering, and storage have been rewritten.
-- Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). The panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
-- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. It retries desktop attachment only after a failure and uses a temporary scroll timer while dragging through long lists.
+- Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). In desktop mode the panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
+- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, and pointer detection and animation while docked.

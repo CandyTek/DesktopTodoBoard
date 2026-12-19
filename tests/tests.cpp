@@ -14,7 +14,85 @@
         }                                                                                                    \
     } while (false)
 
+int checkDocking() {
+    // Work area to the left of the primary screen, with a taskbar at the top.
+    RECT work{-1600, 40, 0, 940};
+    SIZE size{600, 300};
+    POINT middle{-1100, 300};
+    CHECK(nearestEdge(work, middle, size, 28) == DockEdge::none);
+    CHECK(nearestEdge(work, {-1601, 300}, size, 28) == DockEdge::left);
+    CHECK(nearestEdge(work, {-1100, 68}, size, 28) == DockEdge::top);
+    CHECK(nearestEdge(work, {-620, 300}, size, 28) == DockEdge::right);
+    CHECK(nearestEdge(work, {-1100, 625}, size, 28) == DockEdge::bottom);
+    CHECK(nearestEdge(work, {-614, 43}, size, 28) == DockEdge::top);
+    CHECK(nearestEdge(work, {-1100, 69}, size, 28) == DockEdge::none);
+    CHECK(nearestEdge(work, {-1100, 55}, {600, 870}, 28) == DockEdge::none);
+    CHECK(nearestEdge(work, {-1600, 42}, {1600, 300}, 28) == DockEdge::top);
+    CHECK(nearestEdge(work, {-1610, 300}, {1600, 300}, 28) == DockEdge::left);
+    CHECK(fitPanel(work, middle, {900, 450}, DockEdge::right).x == -900);
+    CHECK(fitPanel(work, middle, {900, 450}, DockEdge::bottom).y == 490);
+    CHECK(fitPanel(work, {-2000, 1100}, size, DockEdge::none).y == 640);
+
+    DockSlide slide;
+    CHECK(slide.open() && !slide.tick(100, false));
+    CHECK(!slide.tick(200, true)); // A short excursion must not hide the panel.
+    CHECK(!slide.tick(1000, false));
+    slide.pause();
+    CHECK(!slide.tick(2000, false));
+    CHECK(slide.tick(2000 + DockSlide::hideDelay, false) && slide.moving());
+    CHECK(slide.tick(2000 + DockSlide::hideDelay + DockSlide::duration / 2, false));
+    auto mid = slide.frame({-1600, 300}, size, DockEdge::left, 6, 100);
+    CHECK(mid.size.cx == 303 && mid.source.x == 297 && mid.pos.x == work.left);
+    CHECK(slide.tick(3000, false) && slide.folded() && !slide.moving());
+    for (int dpi : {96, 120, 144, 192}) {
+        DockRange range;
+        int strip = MulDiv(range.strip, dpi, 96);
+        int depth = MulDiv(range.depth, dpi, 96);
+        for (auto edge : {DockEdge::left, DockEdge::top, DockEdge::right, DockEdge::bottom}) {
+            POINT pos = fitPanel(work, middle, size, edge);
+            auto frame = slide.frame(pos, size, edge, strip, range.lengthPercent);
+            CHECK(frame.pos.x >= work.left && frame.pos.x + frame.size.cx <= work.right);
+            CHECK(frame.pos.y >= work.top && frame.pos.y + frame.size.cy <= work.bottom);
+            CHECK(frame.source.x + frame.size.cx <= size.cx && frame.source.y + frame.size.cy <= size.cy);
+            if (edge == DockEdge::left || edge == DockEdge::right) {
+                CHECK(frame.size.cx == strip && frame.size.cy == size.cy);
+                CHECK(frame.pos.x == (edge == DockEdge::left ? work.left : work.right - strip));
+            } else {
+                CHECK(frame.size.cy == strip && frame.size.cx == size.cx);
+                CHECK(frame.pos.y == (edge == DockEdge::top ? work.top : work.bottom - strip));
+            }
+            // The hidden window occupies only the visible pixels. Hover extends
+            // inwards without reaching another display or the ends of a short strip.
+            auto shortBar = slide.frame(pos, size, edge, strip, 50);
+            RECT zone = dockBand(pos, size, edge, depth, 50);
+            bool vertical = edge == DockEdge::left || edge == DockEdge::right;
+            CHECK(zone.right - zone.left == (vertical ? depth : size.cx / 2));
+            CHECK(zone.bottom - zone.top == (vertical ? size.cy / 2 : depth));
+            CHECK(shortBar.size.cx == (vertical ? strip : size.cx / 2));
+            CHECK(shortBar.size.cy == (vertical ? size.cy / 2 : strip));
+            CHECK(zone.top == pos.y + (vertical ? 75 : edge == DockEdge::bottom ? size.cy - depth : 0));
+            CHECK(zone.left == pos.x + (!vertical ? 150 : edge == DockEdge::right ? size.cx - depth : 0));
+            RECT bar{shortBar.pos.x, shortBar.pos.y, shortBar.pos.x + shortBar.size.cx,
+                     shortBar.pos.y + shortBar.size.cy};
+            POINT justInside{(zone.left + zone.right) / 2, (zone.top + zone.bottom) / 2};
+            CHECK(PtInRect(&zone, justInside) && !PtInRect(&bar, justInside));
+            CHECK(PtInRect(&zone, {zone.left, zone.top}) && PtInRect(&zone, {zone.right - 1, zone.bottom - 1}));
+            CHECK(!PtInRect(&zone, {zone.left - 1, zone.top}) && !PtInRect(&zone, {zone.left, zone.top - 1}));
+            CHECK(!PtInRect(&zone, {zone.right, zone.top}) && !PtInRect(&zone, {zone.left, zone.bottom}));
+        }
+    }
+    RECT tiny = dockBand({-9, 7}, {9, 3}, DockEdge::bottom, 64, 10);
+    CHECK(tiny.left == -5 && tiny.right == -4 && tiny.top == 7 && tiny.bottom == 10);
+    CHECK(!slide.tick(3100, true));
+    CHECK(!slide.tick(3120, false) && slide.folded());
+    CHECK(!slide.tick(3200, true));
+    CHECK(slide.tick(3200 + DockSlide::showDelay, true));
+    CHECK(slide.tick(3500, true) && slide.open() && !slide.moving());
+    return 0;
+}
+
 int wmain(int argc, wchar_t **argv) {
+    CHECK(checkDocking() == 0);
     auto dir = fs::temp_directory_path() / (L"BoardTests-" + std::to_wstring(GetCurrentProcessId()));
     CHECK(fs::create_directory(dir));
     std::ofstream(dir / "tasks.txt", std::ios::binary) << "\r\n\xb2\xe2\xca\xd4|x||\r\nitem|||\r\n";
@@ -111,12 +189,19 @@ int wmain(int argc, wchar_t **argv) {
     Preferences prefs;
     prefs.loadPreferences(ini);
     CHECK(!prefs.quickEnabled && !prefs.quickKey);
+    CHECK(prefs.raiseEnabled && prefs.raiseKey == MAKEWORD('T', HOTKEYF_CONTROL | HOTKEYF_ALT));
+    CHECK(!prefs.modes.alwaysOnTop && !prefs.modes.clickThrough && !prefs.modes.edgeMode);
+    CHECK(prefs.modes.edge == DockEdge::none);
+    CHECK(prefs.modes.range.depth == 8 && prefs.modes.range.lengthPercent == 100 && prefs.modes.range.strip == 2);
     for (auto group : groups) CHECK(prefs.folded(group) == (group == Group::completed));
     prefs.toggleFold(Group::completed);
     prefs.toggleFold(Group::pinned);
     prefs.toggleFold(Group::inProgress);
     prefs.quickEnabled = true;
     prefs.quickKey = MAKEWORD('J', 6);
+    prefs.raiseEnabled = false;
+    prefs.raiseKey = MAKEWORD('R', HOTKEYF_ALT);
+    prefs.modes = {true, true, true, DockEdge::bottom, {24, 60, 1}};
     CHECK(prefs.language == Language::system && prefs.theme.background == 0x0c1018);
     CHECK(prefs.theme.font == 18 && prefs.theme.opacity == 140);
     prefs.language = Language::traditional;
@@ -125,17 +210,29 @@ int wmain(int argc, wchar_t **argv) {
     Preferences restored;
     restored.loadPreferences(ini);
     CHECK(restored.quickEnabled && restored.quickKey == prefs.quickKey);
+    CHECK(!restored.raiseEnabled && restored.raiseKey == prefs.raiseKey);
+    CHECK(restored.modes.alwaysOnTop && restored.modes.clickThrough && restored.modes.edgeMode);
+    CHECK(restored.modes.edge == DockEdge::bottom);
+    CHECK(restored.modes.range.depth == 24 && restored.modes.range.lengthPercent == 60 && restored.modes.range.strip == 1);
     CHECK(restored.collapsed == prefs.collapsed && !restored.folded(Group::completed));
     CHECK(restored.language == Language::traditional && std::wstring(restored.tr(label::add)) == L"新增待辦");
     CHECK(Theme::colorRef(restored.theme.background) == RGB(0x12, 0x34, 0x56));
     CHECK(restored.theme.foreground == 0 && restored.theme.accent == 0xff2222);
     CHECK(restored.theme.font == 35 && restored.theme.opacity == 255);
     std::ofstream(ini) << "[Panel]\nFont=999\nOpacity=0\nAccent=16777216\nLanguage=100\n"
-                          "Collapsed=16\nQuickEnabled=1\nQuickKey=65536\n";
+                          "Collapsed=16\nQuickEnabled=1\nQuickKey=65536\nRaiseEnabled=1\nRaiseKey=-1\n"
+                          "EdgeMode=1\nDockEdge=99\nEdgeActivationWidth=-4\nEdgeLengthPercent=250\nEdgeStripWidth=0\n";
     restored.loadPreferences(ini);
     CHECK(restored.theme.font == Theme::maxFont && restored.theme.opacity == 1);
     CHECK(restored.theme.accent == Theme{}.accent && restored.language == Language::system);
     CHECK(restored.collapsed == Preferences::defaultCollapsed && !restored.quickEnabled && !restored.quickKey);
+    CHECK(!restored.raiseEnabled && !restored.raiseKey);
+    CHECK(restored.modes.edgeMode && restored.modes.edge == DockEdge::none);
+    CHECK(restored.modes.range.depth == 1 && restored.modes.range.lengthPercent == 100 && restored.modes.range.strip == 1);
+    std::ofstream(ini) << "[Panel]\nEdgeMode=0\nDockEdge=1\nEdgeActivationWidth=777\nEdgeLengthPercent=0\nEdgeStripWidth=9\n";
+    restored.loadPreferences(ini);
+    CHECK(!restored.modes.edgeMode && restored.modes.edge == DockEdge::none);
+    CHECK(restored.modes.range.depth == 64 && restored.modes.range.lengthPercent == 10 && restored.modes.range.strip == 5);
 
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
     {
@@ -238,6 +335,17 @@ int wmain(int argc, wchar_t **argv) {
         sample.theme.opacity = 1;
         sample.paint(pixels.data(), sample.width, sample.height(), 1);
         CHECK((pixels[12 * sample.width + 120] >> 24) == 1);
+        sample.paintEdge(pixels.data(), 5, 240, 1);
+        CHECK(pixels[120 * 5 + 2] == (0xff000000 | sample.theme.accent));
+        CHECK((pixels[20 * 5 + 2] >> 24) > 0);
+        sample.paintEdge(pixels.data(), 480, 10, 2);
+        CHECK(pixels[5 * 480 + 240] == (0xff000000 | sample.theme.accent));
+        for (int thickness : {1, 2, 3}) {
+            sample.paintEdge(pixels.data(), thickness, 101, 1.25f);
+            CHECK((pixels[0] >> 24) == 150 && pixels[50 * thickness] == (0xff000000 | sample.theme.accent));
+            sample.paintEdge(pixels.data(), 101, thickness, 1.5f);
+            CHECK((pixels[100] >> 24) == 150 && pixels[50] == (0xff000000 | sample.theme.accent));
+        }
     }
     if (argc > 1 && std::wstring(argv[1]) == L"--preview") {
         p.board().tasks[2].pinned = true;

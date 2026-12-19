@@ -30,6 +30,7 @@ struct Text {
 
 inline constexpr Text title{L"桌面待办", L"桌面待辦", L"DesktopTodoBoard"};
 inline constexpr Text tip{L"桌面待办 · 右键打开菜单", L"桌面待辦 · 按右鍵開啟選單", L"DesktopTodoBoard · Right-click for menu"};
+inline constexpr Text clickTip{L"桌面待办 · 右键此图标可关闭鼠标穿透", L"桌面待辦 · 按右鍵可關閉滑鼠穿透", L"DesktopTodoBoard · Right-click here to turn off click-through"};
 inline constexpr Text list{L"待办清单", L"待辦清單", L"To-do list"};
 inline constexpr Text empty{L"还没有待办", L"還沒有待辦", L"No tasks yet"};
 inline constexpr Text addHint{L"点击这里添加一项", L"按這裡新增一項", L"Click here to add a task"};
@@ -55,6 +56,11 @@ inline constexpr Text unpin{L"取消置顶", L"取消置頂", L"Unpin task"};
 inline constexpr Text quickAdd{L"快速添加", L"快速新增", L"Quick add"};
 inline constexpr Text quickHint{L"Enter 保存   Esc 取消", L"Enter 儲存   Esc 取消", L"Enter to save   Esc to cancel"};
 inline constexpr Text hotkey{L"快速添加快捷键…", L"快速新增快捷鍵…", L"Quick add shortcut…"};
+inline constexpr Text raiseHotkey{L"临时置顶快捷键…", L"暫時置頂快捷鍵…", L"Temporary pin shortcut…"};
+inline constexpr Text raiseHint{
+    L"使用 Ctrl 或 Alt 组合键，或功能键。\r\n再按一次、按 Esc 或切换应用即可还原。",
+    L"使用 Ctrl 或 Alt 組合鍵，或功能鍵。\r\n再按一次、按 Esc 或切換應用程式即可還原。",
+    L"Use Ctrl or Alt with a key, or a function key.\r\nPress again, press Esc or switch apps to restore."};
 inline constexpr Text enableKey{L"启用全局快捷键", L"啟用全域快捷鍵", L"Enable global shortcut"};
 inline constexpr Text clear{L"清空", L"清除", L"Clear"};
 inline constexpr Text keyHint{L"请按含 Ctrl 或 Alt 的组合键，或使用功能键。", L"請按含 Ctrl 或 Alt 的組合鍵，或使用功能鍵。", L"Use Ctrl or Alt with another key, or a function key."};
@@ -75,6 +81,18 @@ inline constexpr Text deleteWorkspacePrompt{
 inline constexpr Text confirmDelete{L"删除前二次确认", L"刪除前再次確認", L"Confirm before deleting"};
 inline constexpr Text compact{L"精简模式", L"精簡模式", L"Compact mode"};
 inline constexpr Text lock{L"锁定位置和大小", L"鎖定位置和大小", L"Lock position and size"};
+inline constexpr Text alwaysOnTop{L"窗口置顶", L"視窗置頂", L"Always on top"};
+inline constexpr Text clickThrough{L"鼠标穿透（托盘可关闭）", L"滑鼠穿透（可從系統匣關閉）", L"Click-through (undo from tray)"};
+inline constexpr Text edgeMode{L"贴边模式（移开自动隐藏）", L"貼邊模式（移開自動隱藏）", L"Auto-hide at screen edges"};
+inline constexpr Text edgeRange{L"贴边激活范围…", L"貼邊感應範圍…", L"Edge activation area…"};
+inline constexpr Text edgeDepth{L"向内感应距离", L"向內感應距離", L"Hover depth"};
+inline constexpr Text edgeLength{L"沿边感应长度", L"沿邊感應長度", L"Hover length"};
+inline constexpr Text edgeStrip{L"细条宽度", L"細條寬度", L"Strip width"};
+inline constexpr Text edgeDefaults{L"恢复默认值", L"還原預設值", L"Reset to defaults"};
+inline constexpr Text edgeHint{
+    L"面板收起后，在蓝色区域内悬停即可展开。\r\n感应长度按面板边长的百分比计算，细条和感应区沿边居中。",
+    L"面板收起後，將滑鼠移至藍色區域停留即可展開。\r\n感應長度以面板邊長的百分比計算，細條和感應區沿邊置中。",
+    L"Hover in the blue area to reveal the hidden panel.\r\nThe strip and hover area are centered along the panel edge."};
 inline constexpr Text reset{L"恢复默认布局", L"還原預設版面配置", L"Reset layout"};
 inline constexpr Text reload{L"重新载入\tF5", L"重新載入\tF5", L"Reload\tF5"};
 inline constexpr Text folder{L"打开数据文件夹", L"開啟資料所在的資料夾", L"Open data folder"};

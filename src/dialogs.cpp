@@ -70,22 +70,26 @@ INT_PTR CALLBACK AboutProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 struct HotkeyDialog {
-    Preferences &prefs;
+    const Preferences &prefs;
     bool (*apply)(WORD);
+    WORD &key;
+    bool &enabled;
+    const label::Text &title, &hint;
 };
 
 INT_PTR CALLBACK HotkeyProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_INITDIALOG) {
         SetWindowLongPtrW(dialog, DWLP_USER, lp);
-        auto &prefs = reinterpret_cast<HotkeyDialog *>(lp)->prefs;
-        SetWindowTextW(dialog, prefs.tr(label::hotkey));
+        auto &state = *reinterpret_cast<HotkeyDialog *>(lp);
+        auto &prefs = state.prefs;
+        SetWindowTextW(dialog, prefs.tr(state.title));
         SetDlgItemTextW(dialog, IDC_ENABLE_KEY, prefs.tr(label::enableKey));
         SetDlgItemTextW(dialog, IDC_CLEAR_KEY, prefs.tr(label::clear));
-        SetDlgItemTextW(dialog, IDC_KEY_HINT, prefs.tr(label::keyHint));
+        SetDlgItemTextW(dialog, IDC_KEY_HINT, prefs.tr(state.hint));
         SetDlgItemTextW(dialog, IDOK, prefs.tr(label::ok));
         SetDlgItemTextW(dialog, IDCANCEL, prefs.tr(label::cancel));
-        CheckDlgButton(dialog, IDC_ENABLE_KEY, prefs.quickEnabled ? BST_CHECKED : BST_UNCHECKED);
-        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, prefs.quickKey, 0);
+        CheckDlgButton(dialog, IDC_ENABLE_KEY, state.enabled ? BST_CHECKED : BST_UNCHECKED);
+        SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_SETHOTKEY, state.key, 0);
         return TRUE;
     }
     if (msg != WM_COMMAND) return FALSE;
@@ -101,12 +105,12 @@ INT_PTR CALLBACK HotkeyProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
         WORD key = WORD(SendDlgItemMessageW(dialog, IDC_HOTKEY, HKM_GETHOTKEY, 0, 0));
         bool enabled = IsDlgButtonChecked(dialog, IDC_ENABLE_KEY) == BST_CHECKED;
         if ((enabled && !key) || !state.apply(enabled ? key : 0)) {
-            MessageBoxW(dialog, state.prefs.tr(label::keyError), state.prefs.tr(label::quickAdd), MB_ICONWARNING);
+            MessageBoxW(dialog, state.prefs.tr(label::keyError), state.prefs.tr(state.title), MB_ICONWARNING);
             SetFocus(GetDlgItem(dialog, IDC_HOTKEY));
             return TRUE;
         }
-        state.prefs.quickKey = key;
-        state.prefs.quickEnabled = enabled;
+        state.key = key;
+        state.enabled = enabled;
     } else if (id != IDCANCEL) return FALSE;
     EndDialog(dialog, id);
     return TRUE;
@@ -147,6 +151,67 @@ INT_PTR CALLBACK WorkspaceProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
         }
     } else if (id != IDCANCEL) return FALSE;
     EndDialog(dialog, id);
+    return TRUE;
+}
+
+struct DockRangeDialog {
+    const Preferences &prefs;
+    DockRange range;
+
+    void refresh(HWND dialog) const {
+        auto show = [&](int slider, int labelId, int value, LPCWSTR unit) {
+            SendDlgItemMessageW(dialog, slider, TBM_SETPOS, TRUE, value);
+            auto text = std::to_wstring(value) + unit;
+            SetDlgItemTextW(dialog, labelId, text.c_str());
+        };
+        show(IDC_EDGE_DEPTH, IDC_EDGE_DEPTH_VALUE, range.depth, L" px");
+        show(IDC_EDGE_LENGTH, IDC_EDGE_LENGTH_VALUE, range.lengthPercent, L"%");
+        show(IDC_EDGE_STRIP, IDC_EDGE_STRIP_VALUE, range.strip, L" px");
+        InvalidateRect(GetDlgItem(dialog, IDC_EDGE_PREVIEW), nullptr, FALSE);
+    }
+};
+
+INT_PTR CALLBACK DockRangeProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) {
+        SetWindowLongPtrW(dialog, DWLP_USER, lp);
+        auto &state = *reinterpret_cast<DockRangeDialog *>(lp);
+        const auto &prefs = state.prefs;
+        SetWindowTextW(dialog, prefs.tr(label::edgeRange));
+        SetDlgItemTextW(dialog, IDC_EDGE_DEPTH_LABEL, prefs.tr(label::edgeDepth));
+        SetDlgItemTextW(dialog, IDC_EDGE_LENGTH_LABEL, prefs.tr(label::edgeLength));
+        SetDlgItemTextW(dialog, IDC_EDGE_STRIP_LABEL, prefs.tr(label::edgeStrip));
+        SetDlgItemTextW(dialog, IDC_EDGE_HINT, prefs.tr(label::edgeHint));
+        SetDlgItemTextW(dialog, IDC_DEFAULTS, prefs.tr(label::edgeDefaults));
+        SetDlgItemTextW(dialog, IDOK, prefs.tr(label::ok));
+        SetDlgItemTextW(dialog, IDCANCEL, prefs.tr(label::cancel));
+        auto bounds = [&](int slider, int low, int high) {
+            SendDlgItemMessageW(dialog, slider, TBM_SETRANGE, FALSE, MAKELONG(low, high));
+        };
+        bounds(IDC_EDGE_DEPTH, DockRange::minDepth, DockRange::maxDepth);
+        bounds(IDC_EDGE_LENGTH, DockRange::minLength, DockRange::maxLength);
+        bounds(IDC_EDGE_STRIP, DockRange::minStrip, DockRange::maxStrip);
+        state.refresh(dialog);
+        return TRUE;
+    }
+    auto state = reinterpret_cast<DockRangeDialog *>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (!state) return FALSE;
+    if (msg == WM_DRAWITEM && wp == IDC_EDGE_PREVIEW) {
+        drawDockSample(*reinterpret_cast<DRAWITEMSTRUCT *>(lp), state->prefs, state->range);
+        return TRUE;
+    }
+    if (msg == WM_HSCROLL) {
+        auto value = [&](int id) { return int(SendDlgItemMessageW(dialog, id, TBM_GETPOS, 0, 0)); };
+        state->range = {value(IDC_EDGE_DEPTH), value(IDC_EDGE_LENGTH), value(IDC_EDGE_STRIP)};
+        state->refresh(dialog);
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    int id = LOWORD(wp);
+    if (id == IDC_DEFAULTS) {
+        state->range = {};
+        state->refresh(dialog);
+    } else if (id == IDOK || id == IDCANCEL) EndDialog(dialog, id);
+    else return FALSE;
     return TRUE;
 }
 
@@ -267,8 +332,10 @@ INT_PTR CALLBACK ThemeProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 
-bool editHotkey(HWND owner, Preferences &prefs, bool (*apply)(WORD)) {
-    HotkeyDialog state{prefs, apply};
+bool editHotkey(HWND owner, Preferences &prefs, bool (*apply)(WORD), bool raise) {
+    HotkeyDialog state{prefs, apply, raise ? prefs.raiseKey : prefs.quickKey,
+                       raise ? prefs.raiseEnabled : prefs.quickEnabled,
+                       raise ? label::raiseHotkey : label::hotkey, raise ? label::raiseHint : label::keyHint};
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_HOTKEY), owner, HotkeyProc,
                            reinterpret_cast<LPARAM>(&state)) == IDOK;
 }
@@ -300,4 +367,13 @@ bool editTheme(HWND owner, Preferences &prefs, void (*preview)()) {
     ThemeDialog state{prefs, preview};
     return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_THEME), owner, ThemeProc,
                            reinterpret_cast<LPARAM>(&state)) == IDOK;
+}
+
+bool editDockRange(HWND owner, Preferences &prefs) {
+    DockRangeDialog state{prefs, prefs.modes.range};
+    if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_EDGE_RANGE), owner, DockRangeProc,
+                        reinterpret_cast<LPARAM>(&state)) != IDOK)
+        return false;
+    prefs.modes.range = state.range;
+    return true;
 }

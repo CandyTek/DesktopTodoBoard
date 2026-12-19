@@ -25,9 +25,25 @@ void Preferences::loadPreferences(const path &ini) {
     language = value >= 0 && value <= int(Language::english) ? Language(value) : Language::system;
     collapsed = get(L"Collapsed", defaultCollapsed);
     if (collapsed < 0 || collapsed >= (1 << std::size(groups))) collapsed = defaultCollapsed;
-    int key = get(L"QuickKey", 0);
-    quickKey = key > 0 && key <= 0xffff ? WORD(key) : 0;
+    auto shortcut = [&](LPCWSTR name, WORD fallback) {
+        int key = get(name, fallback);
+        return key > 0 && key <= 0xffff ? WORD(key) : WORD(0);
+    };
+    quickKey = shortcut(L"QuickKey", 0);
     quickEnabled = quickKey && get(L"QuickEnabled", 0) != 0;
+    raiseKey = shortcut(L"RaiseKey", defaultRaiseKey);
+    raiseEnabled = raiseKey && get(L"RaiseEnabled", 1) != 0;
+    modes.alwaysOnTop = get(L"AlwaysOnTop", 0) != 0;
+    modes.clickThrough = get(L"ClickThrough", 0) != 0;
+    modes.edgeMode = get(L"EdgeMode", 0) != 0;
+    int edge = get(L"DockEdge", 0);
+    modes.edge = modes.edgeMode && edge >= int(DockEdge::left) && edge <= int(DockEdge::bottom)
+                     ? DockEdge(edge) : DockEdge::none;
+    DockRange range;
+    modes.range.depth = std::clamp(get(L"EdgeActivationWidth", range.depth), DockRange::minDepth, DockRange::maxDepth);
+    modes.range.lengthPercent = std::clamp(get(L"EdgeLengthPercent", range.lengthPercent),
+                                           DockRange::minLength, DockRange::maxLength);
+    modes.range.strip = std::clamp(get(L"EdgeStripWidth", range.strip), DockRange::minStrip, DockRange::maxStrip);
 }
 
 bool Preferences::savePreferences(const path &ini) const {
@@ -37,7 +53,12 @@ bool Preferences::savePreferences(const path &ini) const {
     return put(L"Background", theme.background) && put(L"Foreground", theme.foreground) &&
            put(L"Accent", theme.accent) && put(L"Font", theme.font) && put(L"Opacity", theme.opacity) &&
            put(L"Language", int(language)) && put(L"Collapsed", collapsed) &&
-           put(L"QuickKey", quickKey) && put(L"QuickEnabled", quickEnabled);
+           put(L"QuickKey", quickKey) && put(L"QuickEnabled", quickEnabled) &&
+           put(L"RaiseKey", raiseKey) && put(L"RaiseEnabled", raiseEnabled) &&
+           put(L"AlwaysOnTop", modes.alwaysOnTop) && put(L"ClickThrough", modes.clickThrough) &&
+           put(L"EdgeMode", modes.edgeMode) && put(L"DockEdge", int(modes.edge)) &&
+           put(L"EdgeActivationWidth", modes.range.depth) && put(L"EdgeLengthPercent", modes.range.lengthPercent) &&
+           put(L"EdgeStripWidth", modes.range.strip);
 }
 
 path startupShortcut() {
