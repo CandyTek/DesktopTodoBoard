@@ -2,5 +2,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools" tools:ignore="MonochromeLauncherIcon">
     <background android:drawable="@color/launcher" />
-    <foreground android:drawable="@drawable/launcher_tick" />
+    <foreground android:drawable="@drawable/launcher_foreground" />
 </adaptive-icon>

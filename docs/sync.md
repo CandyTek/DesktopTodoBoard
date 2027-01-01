@@ -1,6 +1,6 @@
 # WebDAV v1
 
-[简体中文操作说明](../README_zh.md) · [English setup](../README.md)
+[简体中文操作说明](guide_zh.md#webdav-同步) · [English setup](guide.md#webdav-sync)
 
 ## 数据范围与恢复
 

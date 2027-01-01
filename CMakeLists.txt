@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-set(board_version "1.2.1")
+set(board_version "1.2.2")
 if(NOT "$ENV{DESKTOP_TODO_VERSION}" STREQUAL "")
     set(board_version "$ENV{DESKTOP_TODO_VERSION}")
 endif()
@@ -48,6 +48,7 @@ target_include_directories(board PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}")
 add_executable(DesktopTodoBoard WIN32 src/main.cpp src/dialogs.cpp src/app.rc)
 target_include_directories(DesktopTodoBoard PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 set_property(SOURCE src/app.rc APPEND PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/board.ico"
     "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE;${CMAKE_CURRENT_SOURCE_DIR}/LICENSE-DeskNote;${CMAKE_CURRENT_BINARY_DIR}/LICENSE-Autoupdater;${CMAKE_CURRENT_BINARY_DIR}/LICENSE-json;${CMAKE_CURRENT_BINARY_DIR}/board_version.h")
 target_link_libraries(DesktopTodoBoard PRIVATE board comdlg32 imm32 shcore)
 include(CTest)
@@ -62,4 +63,7 @@ endif()
 install(TARGETS DesktopTodoBoard RUNTIME DESTINATION .)
 install(FILES LICENSE LICENSE-DeskNote "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-Autoupdater" "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-json"
     README.md README_zh.md preview.png DESTINATION .)
-install(FILES docs/android.png docs/widgets.png docs/sync.md DESTINATION docs)
+install(FILES docs/guide.md docs/guide_zh.md docs/sync.md
+    docs/app-icon.png docs/download-windows.svg docs/download-android.svg
+    docs/board-en.png docs/board-zh.png docs/windows-en.png
+    docs/android.png docs/android-en.png docs/widgets.png docs/widgets-en.png DESTINATION docs)

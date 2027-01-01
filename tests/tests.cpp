@@ -401,11 +401,15 @@ int wmain(int argc, wchar_t **argv) {
         sample.language = Language::english;
         sample.board().tasks = {{L"Task 📝 记录 🌸"}};
         sample.sync();
+        sample.hot = {Action::check, 0};
         CHECK(sample.line() == 51);
         std::vector<DWORD> pixels(sample.width * sample.height());
         sample.paint(pixels.data(), sample.width, sample.height(), 1);
         CHECK(pixels[12 * sample.width + 120] == 0xffe7e9fc);
-        CHECK(pixels[24 * sample.width + 35] == 0xff3264fa);
+        // The logo keeps its brand colors while the hovered checkbox follows the theme.
+        CHECK(pixels[30 * sample.width + 31] == 0xff094739);
+        CHECK(pixels[30 * sample.width + 39] == 0xff20cb9c);
+        CHECK(pixels[(sample.rowY(0) + sample.line() / 2) * sample.width + 22] == 0xff3264fa);
         CHECK(std::find(pixels.begin(), pixels.end(), 0xff14263a) != pixels.end());
         sample.theme.opacity = 1;
         sample.paint(pixels.data(), sample.width, sample.height(), 1);
@@ -423,23 +427,31 @@ int wmain(int argc, wchar_t **argv) {
         }
     }
     if (argc > 1 && std::wstring(argv[1]) == L"--preview") {
-        p.board().tasks[2].pinned = true;
-        p.capacity = 20;
-        p.selected = -1;
-        p.spaces.setName(L"项目开发", false);
-        p.spaces.setName(L"个人", true);
-        p.spaces.active = 0;
-        p.board().tasks[6].unplanned = p.board().tasks[7].unplanned = true;
-        p.board().tasks[3].text += L"\r\n检查不同分辨率下的显示效果";
-        p.sync();
-        p.hot = {Action::row, 3};
-        {
-            int w = p.width, h = p.height();
+        for (auto lang : {Language::simplified, Language::english}) {
+            Panel sample;
+            sample.width = 524;
+            sample.theme.font = 24;
+            sample.theme.opacity = 255;
+            sample.language = lang;
+            sample.collapsed = 0;
+            bool zh = lang == Language::simplified;
+            sample.spaces.boards.resize(2);
+            sample.board().name = zh ? L"春季发布" : L"Spring launch";
+            sample.board().tasks = {
+                {zh ? L"确认首页交互稿" : L"Review the home screen", false, false, true},
+                {zh ? L"整理用户访谈纪要" : L"Summarize user interviews"},
+                {zh ? L"试试新的主题配色" : L"Try a new color palette", false, true},
+                {zh ? L"确定上线日期" : L"Set a launch date", true},
+                {zh ? L"给测试用户发邀请" : L"Invite beta testers", true},
+                {zh ? L"拍摄产品演示视频" : L"Record the product demo", true}
+            };
+            sample.sync();
+            int w = sample.width * 2, h = sample.height() * 2;
             std::vector<BYTE> pixels(w * h * 4);
-            p.paint(pixels.data(), w, h, 1);
+            sample.paint(pixels.data(), w, h, 2);
             Gdiplus::Bitmap bmp(w, h, w * 4, PixelFormat32bppPARGB, pixels.data());
             CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
-            CHECK(bmp.Save(L"preview.png", &png) == Gdiplus::Ok);
+            CHECK(bmp.Save(zh ? L"preview.png" : L"docs/windows-en.png", &png) == Gdiplus::Ok);
         }
     }
     Gdiplus::GdiplusShutdown(token);

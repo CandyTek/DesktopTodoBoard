@@ -212,6 +212,26 @@ struct Canvas {
         line(x - 6 * s, y, x - 2 * s, y + 4 * s, c, 2.3f * s);
         line(x - 2 * s, y + 4 * s, x + 6 * s, y - 5 * s, c, 2.3f * s);
     }
+    void logo(float x, float y, float size) {
+        // Use board.svg coordinates so the mark scales with the panel's DPI.
+        auto state = g.Save();
+        g.TranslateTransform(x, y);
+        g.ScaleTransform(size / 256, size / 256);
+        box(8, 8, 240, 240, 68, 0xffffffff);
+        SolidBrush pine(0xff094739), mint(0xff20cb9c);
+        const Point top[] = {{48, 102}, {148, 102}, {128, 129}, {28, 129}};
+        const Point bottom[] = {{75, 139}, {124, 139}, {104, 166}, {55, 166}};
+        g.FillPolygon(&pine, top, 4);
+        g.FillPolygon(&pine, bottom, 4);
+        GraphicsPath slash;
+        slash.AddLine(99, 187, 183, 75);
+        slash.AddBezier(183, 75, 186, 71, 190, 69, 195, 69);
+        slash.AddLine(228, 69, 144, 181);
+        slash.AddBezier(144, 181, 141, 185, 137, 187, 132, 187);
+        slash.CloseFigure();
+        g.FillPath(&mint, &slash);
+        g.Restore(state);
+    }
     void icon(Action a, float x, float y, ARGB c) {
         Pen p(c, 1.8f);
         switch (a) {
@@ -263,9 +283,10 @@ void drawThemeSample(const DRAWITEMSTRUCT &item, const Preferences &prefs) {
         c.g.FillRectangle(&wallpaper, 0.f, 0.f, width, height);
         c.box(0, 0, width, height, 10, tint(theme.background, BYTE(theme.opacity)));
         float cy = height / 2;
-        c.box(18, cy - 12, 24, 24, 7, tint(theme.accent));
-        c.check(30, cy, 1, checkColor(theme.accent));
-        c.text(prefs.tr(label::list), 56, cy, width - 65, float(theme.font), tint(theme.foreground), true);
+        c.logo(17, cy - 13, 26);
+        c.text(prefs.tr(label::list), 56, cy, width - 150, float(theme.font), tint(theme.foreground), true);
+        c.box(width - 82, cy - 2, 64, 4, 2, tint(theme.foreground, 0x32));
+        c.box(width - 82, cy - 2, 40, 4, 2, tint(theme.accent));
     }
     Graphics(item.hDC).DrawImage(&surface, item.rcItem.left, item.rcItem.top, w, h);
 }
@@ -339,8 +360,7 @@ void Panel::paint(void *pixels, int w, int h, float scale) const {
     c.box(0, 0, W - 1, H - 1, 18, tint(theme.background, BYTE(theme.opacity)));
     c.box(1, 1, W - 3, H - 3, 17, tint(theme.foreground, 0x36), 1);
     if (!compact) {
-        c.box(22, 18, 26, 26, 8, accent);
-        c.check(35, 31, 1.12f, check);
+        c.logo(21, 17, 28);
         c.text(tr(label::list), 61, 31, 145, 21, ink, true);
         int done = int(std::count_if(current.tasks.begin(), current.tasks.end(), [](auto &t) { return t.done; }));
         int total = int(current.tasks.size());

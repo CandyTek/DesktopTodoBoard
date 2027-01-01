@@ -1,0 +1,3 @@
+<!-- Keep the tips of the mark inside the adaptive icon's central safe circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/board_mark" android:inset="17%" />
