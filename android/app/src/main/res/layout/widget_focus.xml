@@ -1,0 +1,32 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/focus">
+    <ImageView android:layout_width="124dp" android:layout_height="108dp"
+        android:layout_gravity="bottom|end" android:layout_marginEnd="8dp" android:layout_marginBottom="14dp"
+        android:src="@drawable/sunrise" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_star"
+                android:tint="#8E4B1D" android:contentDescription="@string/focus" />
+            <TextView android:id="@+id/w_space" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:paddingHorizontal="6dp" android:gravity="center_vertical" android:text="@string/example_space"
+                android:textColor="#714022" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/w_count" android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:gravity="center" android:text="@string/sample_position" android:textColor="#714022" android:textSize="13sp" />
+        </LinearLayout>
+        <TextView android:id="@+id/w_text" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:text="@string/example_task_a" android:gravity="center_vertical" android:textColor="#382414"
+            android:textStyle="bold" android:textSize="20sp" android:maxLines="2" android:ellipsize="end" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/w_next" android:layout_width="wrap_content" android:layout_height="36dp"
+                android:gravity="center" android:paddingHorizontal="12dp" android:minWidth="56dp" android:background="@drawable/focus_button"
+                android:drawableStart="@drawable/ic_next" android:drawablePadding="5dp" android:drawableTint="#714022"
+                android:text="@string/next" android:textColor="#583420" android:textSize="13sp" />
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp" />
+            <TextView android:id="@+id/w_complete" android:layout_width="wrap_content" android:layout_height="36dp"
+                android:gravity="center" android:paddingHorizontal="14dp" android:minWidth="56dp" android:background="@drawable/focus_dot"
+                android:drawableStart="@drawable/ic_check" android:drawablePadding="5dp" android:drawableTint="@color/white"
+                android:text="@string/complete" android:textColor="@color/white" android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

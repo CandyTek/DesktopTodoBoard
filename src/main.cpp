@@ -3,6 +3,7 @@
 #include "panel.h"
 #include "dialogs.h"
 #include "updates.h"
+#include "dav.h"
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
@@ -18,12 +19,14 @@ constexpr wchar_t kClass[] = L"DesktopTodoBoard.Main";
 constexpr UINT kTray = WM_APP + 1, kFinish = WM_APP + 2, kReload = WM_APP + 3, kQuickAdd = WM_APP + 4;
 constexpr UINT kCheckRaise = WM_APP + 5;
 constexpr UINT_PTR kAttachTimer = 1, kScrollTimer = 2, kDockTimer = 3, kUpdateTimer = 4;
+constexpr UINT_PTR kDavTimer = 5;
 const UINT shellReady = RegisterWindowMessageW(L"TaskbarCreated");
 
 struct Application {
     Panel panel;
     Store store;
     updates::Service updater;
+    syncboard::Service dav;
     fs::path ini, customData;
     HWND window{}, editor{}, edit{};
     WORD registeredKey{}, registeredRaise{};
@@ -314,6 +317,58 @@ void togglePanel() {
     showPanel(show);
 }
 
+void scheduleDav(UINT delay) {
+    KillTimer(app.window, kDavTimer);
+    if (app.dav.busy() || app.dav.automatic()) SetTimer(app.window, kDavTimer, delay, nullptr);
+}
+
+void localChange() {
+    if (app.dav.busy()) app.dav.dirty = true;
+    else scheduleDav(8000);
+}
+
+void runDav(bool manual = false) {
+    auto &dav = app.dav;
+    if (app.busy() || (dav.busy() && !dav.ready())) return;
+    KillTimer(app.window, kDavTimer);
+    if (!dav.busy() && !manual && !dav.automatic()) return;
+    bool notify = dav.busy() ? dav.manual : manual;
+    try {
+        if (!dav.busy()) {
+            if (readFile(app.store.path) != app.store.snapshot) throw std::runtime_error("external edit");
+            dav.start(p.spaces, manual);
+            scheduleDav(250);
+            return;
+        }
+        syncboard::Result stats;
+        if (dav.finish(app.store, p.spaces, stats)) {
+            p.selected = -1;
+            p.hot = {};
+            p.sync();
+            layout();
+            saveSettings();
+        }
+        if (!stats.cacheSaved) throw std::runtime_error("sync cache");
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        wchar_t summary[160]{};
+        swprintf_s(summary, L"%02u:%02u  %s   ↑ %zu B   ↓ %zu B", now.wHour, now.wMinute, p.tr(label::davOk),
+                   stats.uploaded, stats.downloaded);
+        dav.status = summary;
+    } catch (const syncboard::Error &e) {
+        ++dav.failures;
+        dav.status = p.tr(e.code == 401 || e.code == 403 ? label::davAuth :
+                          e.code == 428 ? label::davNoTag : label::davError);
+        if (e.code) dav.status += L"  HTTP " + std::to_wstring(e.code);
+    } catch (const std::exception &) {
+        ++dav.failures;
+        dav.status = p.tr(label::davDataError);
+    }
+    if (notify)
+        MessageBoxW(app.window, dav.status.c_str(), p.tr(label::dav), dav.failures ? MB_ICONWARNING : MB_ICONINFORMATION);
+    scheduleDav(dav.failures ? 30000u << std::min(5, dav.failures - 1) : dav.dirty ? 8000u : 300000u);
+}
+
 bool commit(Workspaces next, int select) {
     try {
         app.store.save(next);
@@ -325,6 +380,7 @@ bool commit(Workspaces next, int select) {
     }
     bool changed = next.active != p.spaces.active || next.size() != p.spaces.size();
     p.spaces = std::move(next);
+    localChange();
     if (changed) {
         p.first = 0;
         saveSettings();
@@ -349,6 +405,7 @@ void reload() {
         next.active = std::max(0, index);
         bool changed = next.active != p.spaces.active;
         p.spaces = std::move(next);
+        localChange();
         if (changed) saveSettings();
         p.selected = -1;
         p.sync();
@@ -750,7 +807,8 @@ void menu(int i) {
         Add = 1, Edit, Remove, Restore, Filter, Pin, Planning, Arrows, EditButton, ConfirmDelete,
         Lock, Compact, Reset, Folder, Licenses, Reload, Exit, Toggle, Startup, Appearance, Hotkey,
         About, Website, AlwaysOnTop, ClickThrough, EdgeMode, EdgeRange, RaiseKey,
-        System, Simplified, Traditional, English, CheckNow, Weekly, Daily, Manual, FirstDestination
+        System, Simplified, Traditional, English, CheckNow, Weekly, Daily, Manual, SyncNow, SyncSettings,
+        FirstDestination
     };
     HMENU m = CreatePopupMenu();
     auto item = [&](Command cmd, const label::Text &text, bool checked = false, bool enabled = true) {
@@ -808,6 +866,14 @@ void menu(int i) {
     divider();
     item(Reload, label::reload);
     item(Folder, label::folder);
+    auto &dav = app.dav;
+    HMENU syncMenu = CreatePopupMenu();
+    if (!dav.status.empty() || !dav.account.configured())
+        AppendMenuW(syncMenu, MF_GRAYED, 0, dav.status.empty() ? p.tr(label::davIdle) : dav.status.c_str());
+    AppendMenuW(syncMenu, !dav.busy() && dav.account.configured() ? MF_STRING : MF_GRAYED, SyncNow,
+                p.tr(dav.busy() ? label::davBusy : label::davNow));
+    AppendMenuW(syncMenu, dav.busy() ? MF_GRAYED : MF_STRING, SyncSettings, p.tr(label::davSettings));
+    AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(syncMenu), p.tr(label::dav));
     item(CheckNow, label::checkNow);
     HMENU frequency = CreatePopupMenu();
     AppendMenuW(frequency, MF_STRING, Weekly, p.tr(label::weekly));
@@ -835,6 +901,15 @@ void menu(int i) {
         return;
     }
     switch (id) {
+    case SyncSettings:
+        if (editDav(app.window, p, dav)) {
+            if (dav.account.configured()) runDav(true);
+            else KillTimer(app.window, kDavTimer);
+        }
+        return;
+    case SyncNow:
+        runDav(true);
+        return;
     case CheckNow:
         checkUpdates(true);
         return;
@@ -1121,6 +1196,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == kScrollTimer) dragScroll();
         if (wp == kDockTimer) pollDock();
         if (wp == kUpdateTimer) checkUpdates(false);
+        if (wp == kDavTimer) runDav();
         return 0;
     case WM_HOTKEY:
         if (app.registeredKey && wp == app.registeredKey) quickAdd();
@@ -1271,6 +1347,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        app.dav.closing = true;
         applyQuickKey(0);
         applyRaiseKey(0);
         if (app.slideImage) DeleteObject(std::exchange(app.slideImage, nullptr));
@@ -1298,12 +1375,18 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick, bool hidden) {
     app.ini = dir / L"settings.ini";
     p.loadPreferences(app.ini);
     app.updater.load(app.ini);
-    app.store.path = dir / L"board.md";
+    app.store.path = dir / L"board.json";
     fs::path legacy;
     if (!custom && !fs::exists(app.store.path))
         legacy = legacyDirectory();
     app.store.defaultName = p.tr(label::defaultWorkspace);
     p.spaces = app.store.open(legacy);
+    try {
+        app.dav.open(dir);
+    } catch (const std::exception &) {
+        app.dav.account = {};
+        app.dav.status = p.tr(label::davDataError);
+    }
     loadSettings();
 
     WNDCLASSEXW wc{};
@@ -1335,6 +1418,7 @@ int run(HINSTANCE instance, const std::wstring &cmd, bool quick, bool hidden) {
     if (p.raiseEnabled && !applyRaiseKey(p.raiseKey)) tray(NIM_MODIFY, &label::raiseHotkey);
     if (quick) quickAdd();
     scheduleUpdates(true);
+    scheduleDav(3000);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);

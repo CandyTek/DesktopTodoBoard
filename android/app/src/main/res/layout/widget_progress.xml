@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp"
+    android:background="@drawable/progress" android:gravity="center_horizontal">
+    <TextView android:id="@+id/w_space" android:layout_width="match_parent" android:layout_height="24dp"
+        android:gravity="center" android:text="@string/example_space" android:textColor="@color/pine" android:textSize="14sp"
+        android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <ImageView android:contentDescription="@null" android:id="@+id/w_ring" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:scaleType="fitCenter" android:src="@drawable/ring_preview" />
+    <TextView android:id="@+id/w_count" android:layout_width="match_parent" android:layout_height="22dp"
+        android:text="@string/sample_count" android:textSize="13sp" android:textColor="@color/pine" android:textStyle="bold" android:gravity="center" />
+</LinearLayout>

@@ -2,15 +2,52 @@
 
 # DesktopTodoBoard · 桌面待办
 
-Windows 10 / 11 x64 的独立桌面清单。双击 `DesktopTodoBoard.exe` 启动。面板默认位于普通窗口下方，按 Win+D 回到桌面查看，或按 Ctrl+Alt+T 临时置顶。面板没有任务栏按钮，托盘里的薄荷色勾选图标可以显示、隐藏或退出。
+Windows 10 / 11 x64、Android 手机和平板都可离线管理清单，按需通过 WebDAV 增量同步。
+
+Windows 双击 `DesktopTodoBoard.exe` 启动。面板默认位于普通窗口下方，按 Win+D 回到桌面查看，或按 Ctrl+Alt+T 临时置顶。面板没有任务栏按钮，托盘里的薄荷色勾选图标可以显示、隐藏或退出。
 
 在 [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases) 下载文件名以 `-windows-x64.zip` 结尾的压缩包，解压后即可运行。
 
 ![桌面待办示例，使用虚构数据](preview.png)
 
+## Android 手机与平板
+
+Android 8.0 及以上可用。手机点顶部工作区名称切换清单，宽屏设备左侧直接显示工作区。点文字编辑，勾选圆圈切换完成状态，长按文字可在同一分区内拖动排序。任务旁的「…」可以置顶、移到其他工作区、调整顺序或删除。右上角的「…」可管理工作区、恢复回收站任务、导入或导出 JSON 备份。
+
+<p>
+  <img src="docs/android.png" width="264" alt="手机清单界面，使用虚构的发布计划">
+  <img src="docs/widgets.png" width="264" alt="清单看板、专注卡片、进度圆环、快速记录">
+</p>
+
+点右上角的四格图标，预览控件并选择「添加到桌面」。如果启动器不支持应用内添加，也可以长按桌面空白处，从小部件列表选择「桌面待办」。
+
+| 控件 | 推荐尺寸 | 在桌面上可以做什么 |
+| --- | --- | --- |
+| 清单看板 | 4 × 3 | 滚动查看，点任务勾选或撤销，点计数切换已完成项的显示。还可直接新增、同步 |
+| 专注卡片 | 4 × 2 | 优先显示置顶任务。切换下一项、打开编辑或直接完成。可以只看置顶 |
+| 进度圆环 | 2 × 2 | 查看完成比例，点圆环打开清单。支持跨工作区统计，横向拉宽后显示剩余数量 |
+| 快速记录 | 4 × 1 | 从桌面直接打开输入框，按普通、置顶或未规划保存，完成后返回原界面 |
+
+每个控件都能跟随当前工作区，也能单独固定工作区。多个工作区时，点控件上的工作区名称可循环切换。打开应用的「桌面控件 → 调整控件」可分别设置半透明背景和显示偏好。控件会在桌面展示待办内容，请根据设备使用环境选择清单。
+
+## WebDAV 同步
+
+单机使用无需账号。要同步，请先在有主要清单的设备上完成首次同步，再连接其他设备。
+
+1. Windows 右键面板或托盘图标，打开「WebDAV 同步 → 同步设置…」。Android 点顶部云朵图标。
+2. 每台设备使用同一 HTTPS 专用目录、账号及应用密码。坚果云的默认目录为 `https://dav.jianguoyun.com/dav/DesktopTodoBoard/`。输入服务根地址时会自动补上 `DesktopTodoBoard/`。使用其他服务时先建好父目录，服务端须支持条件写入及禁止覆盖的 MOVE。
+3. 选择「保存并同步」。关闭自动同步仍可使用「立即同步」。Windows 从右键菜单进入，手机从「…」或同步页进入。更换地址或账号需重新输入应用密码。
+4. 首次连接会合并工作区、任务和回收站。不同设备分别修改内容和勾选状态时，两种修改可以合并。同一待办的正文发生冲突时会保留两份。删除工作区会传播到其他设备，操作前请先导出备份。
+
+连续修改会集中在约 8 秒后同步。自动模式下 Windows 约每 5 分钟检查一次，Android 前台定期检查，后台通过系统 JobScheduler 安排约 15 分钟的周期任务，省电策略可能推迟执行。Android 可选「仅在非计费网络自动同步」，手动操作仍使用当前网络。
+
+两端用 ETag 检查小索引，正常情况下只交换缺少的补丁。勾选不会重传正文，局部编辑长文本会尽量只发变化片段。一个快照最多附带 31 个补丁，下一次写入会生成新快照。同步状态中的 ↑ 和 ↓ 只统计应用数据字节，不含 HTTP 头、TLS 和重试的其他开销。详见[同步协议和恢复方法](docs/sync.md)。
+
+**数据范围**　账号与应用密码分别用 Windows DPAPI 和 Android Keystore 保护。清单使用 HTTPS 传输，服务端文件可读，未做端到端加密。主题、快捷键、当前工作区和控件偏好只留在本机。断开连接会移除本机凭据与同步基线，保留两端清单。云端目录只交给应用维护，手工修改请使用本机 JSON。
+
 ## 从 Rainmeter 迁移
 
-首次运行且本地没有 `board.md` 时，程序从当前用户的“文档”目录下的 `Rainmeter\Skins\rainmeter-todo\todo\` 读取 `tasks.txt` 和 `trash.txt`。支持 UTF-8 和 GBK，保留文本、顺序和完成状态。旧皮肤的重复、重要标记及刷新脚本不参与迁移。找不到旧文件时以空清单启动。
+Windows 首次运行且本地既没有 `board.json` 也没有 `board.md` 时，程序从当前用户的“文档”目录下的 `Rainmeter\Skins\rainmeter-todo\todo\` 读取 `tasks.txt` 和 `trash.txt`。支持 UTF-8 和 GBK，保留文本、顺序和完成状态。旧皮肤的重复、重要标记及刷新脚本不参与迁移。找不到旧文件时以空清单启动。
 
 这是一次性导入，原文件保持不变。旧皮肤可在 Rainmeter 管理界面中单独卸载，以免两个面板重叠。以后直接使用新程序，无需 Rainmeter、浏览器、网络或管理员权限。
 
@@ -98,32 +135,44 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 
 ## 数据和备份
 
-右键面板或托盘图标，选择「打开数据文件夹」，即可进入当前使用的目录。默认目录为 `%LOCALAPPDATA%\DesktopTodoBoard\`，包含 UTF-8 格式的 `board.md`、上一版 `board.md.bak` 和保存布局、窗口模式、折叠状态、快捷键、主题及语言偏好的 `settings.ini`。保存清单时先写临时文件，再替换原文件。发现外部修改时会拒绝覆盖。若要还原备份，先退出程序，另存当前文件后将备份复制为 `board.md`。
+Windows 右键面板或托盘图标，选择「打开数据文件夹」。默认目录是 `%LOCALAPPDATA%\DesktopTodoBoard\`。
 
-旧版 `# Todo` 清单和回收站自动归入默认工作区，原有未完成项归入进行中。首次保存时写入新格式。旧版程序无法读取新格式，如需回退，请提前另存旧版清单。
+| 文件 | 用途 |
+| --- | --- |
+| `board.json` | UTF-8 可读清单。工作区、待办、回收站各自按数组顺序排列 |
+| `board.json.bak` | Windows 上一次保存前的清单 |
+| `settings.ini` | 面板位置、折叠、颜色、快捷键和语言 |
+| `webdav.dpapi` | 当前 Windows 用户的加密连接配置 |
+| `webdav.state` | 上次同步的本地基线，包含清单内容。请妥善保管 |
 
-外部程序可以直接编辑 UTF-8 文件并触发重新读取。每个工作区以 `# Workspace: 名称` 开头，名称不可为空或重复。`-` 表示进行中，`*` 表示未规划，`+` 和 `+*` 分别表示从进行中和未规划置顶的任务。勾选时只改变方括号里的标记。每条任务的续行以两个空格开头。每个工作区的 `## Trash` 之后是该区的回收站记录，按删除时间从早到晚排列。旧版程序无法读取含置顶标记的文件。
+**从 1.1 及更早版本升级**　先退出旧版。新版首次启动时，如果没有 `board.json`，会导入同目录的 `board.md`，保留分区、顺序、多行、完成状态和回收站。旧的 `# Todo` 清单归入默认工作区。旧文件不会被改写。此后应用只读写 JSON，旧版无法看到后续修改。同步基线存在时若主文件丢失，程序会停止写入，避免用空清单覆盖现有数据。
 
-```markdown
-# Workspace: 工作
-+ [ ] 确认发版时间
-- [x] 发送会议纪要
-* [ ] 研究下季度选题
-- [ ] 整理本周计划
-  周五前提交
+可以直接编辑 Windows 的 `board.json`，保存后按 F5 或运行 `DesktopTodoBoard.exe --reload`。工作区名称须非空且唯一。保留已有的 `id`，新记录可省略它，程序会补上。布尔字段省略时为 false。以下是可导入的最小示例。
 
-## Trash
-- [ ] 先前删除的任务
-
-# Workspace: 个人
-- [ ] 买菜
-
-## Trash
+```json
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "name": "工作",
+      "tasks": [
+        { "text": "确认发版时间", "pinned": true },
+        { "text": "发送会议纪要", "done": true },
+        { "text": "整理本周计划\n周五前提交", "unplanned": true }
+      ],
+      "trash": []
+    }
+  ]
+}
 ```
+
+Windows 保存时先写临时文件，再替换原文件。检测到外部修改时会拒绝覆盖。还原时，先暂停自动同步并退出程序，另存现有清单，再把备份复制为 `board.json`。确认内容后再同步。Android 通过系统文件选择器导入或导出，导入会建立独立副本，保留现有工作区。同名副本自动添加序号。
 
 同一登录会话只运行一个实例。退出已有实例后，可以执行 `DesktopTodoBoard.exe --data "D:\Todo"` 使用自定义数据目录，该模式不会自动导入旧皮肤。
 
 ## 从源码构建
+
+### Windows
 
 使用 Visual Studio 2022 的「使用 C++ 的桌面开发」工作负载，包含 Windows SDK、CMake 和 Ninja。在 PowerShell 中运行以下命令。
 
@@ -134,7 +183,22 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 
 脚本生成 x64 Release 程序，执行 CTest，并将程序、说明和许可放进 `dist`。发布文件更新前请先退出正在运行的同路径程序。测试使用临时目录。在仓库根目录执行 `.\build\Release\BoardTests.exe --preview` 可用示例任务重新绘制预览，`--check-import` 可只读检查当前用户的旧清单。
 
-首次配置时 CMake 会下载并校验固定版本的更新库。已有本地副本时，可在 CMake 配置命令中传入 `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=路径`。程序版本默认取自 `CMakeLists.txt`，发布工作流会使用标签中的三段数字覆盖版本，并在打包前核对 EXE 的版本资源。
+首次配置时 CMake 会下载并校验固定版本的更新库与 nlohmann/json。已有本地副本时，可在 CMake 配置命令中传入 `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=路径` 和 `-DFETCHCONTENT_SOURCE_DIR_BOARD_JSON=路径`。程序版本默认取自 `CMakeLists.txt`，发布工作流会使用标签中的三段数字覆盖版本，并在打包前核对 EXE 的版本资源。
+
+### Android
+
+使用 JDK 17 或 21 和 Android SDK Platform 35。可在 Android Studio 打开 `android`，也可在仓库根目录运行以下命令。将 `SERIAL` 替换成 `adb devices` 中指定测试机的序列号。
+
+```powershell
+.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly
+adb -s SERIAL install -r android\app\build\outputs\apk\debug\app-debug.apk
+adb -s SERIAL install -t -r android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb -s SERIAL shell am instrument -w com.candytek.todoboard.test/com.candytek.todoboard.DeviceChecks
+```
+
+应用使用 Java 11、XML 和 Android 平台 API，未引入 Support、AndroidX 或其他运行时库。`checkPlatformOnly` 检查调试版和正式版运行时依赖。真机测试使用内存 WebDAV 与示例数据。正式发布请使用 `:app:assembleRelease` 再用自己的密钥签名。升级已安装的 APK 时应使用相同签名，卸载会清除本地清单和桌面控件。
+
+Windows 上也可以设置 `JAVA_HOME` 和 `ANDROID_HOME`，安装 SDK Build Tools 35.0.0 后在 PowerShell 7 中运行 `.\android\package-release.ps1`。脚本核对 [Gradle 官方校验值](https://gradle.org/release-checksums/)，构建、检查、签名并在 `dist` 写入 APK 和校验文件。第一次构建会在 `%LOCALAPPDATA%\DesktopTodoBoardSigning\` 创建签名密钥和当前 Windows 用户的 DPAPI 加密密码。妥善备份密钥和相应密码，单独复制 DPAPI 文件到另一账号无法解密。不要上传签名材料。依赖已缓存时可加 `-Offline`。
 
 ## 手动发布 Windows 版本
 
@@ -144,9 +208,10 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 
 ## 实现与许可
 
-DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面板或托盘图标选择「开源许可…」可离线查看 LightSticker、DeskNote 和更新库的来源、版权声明与完整许可。三份许可均嵌入 EXE。
+DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面板或托盘图标选择「开源许可…」可离线查看 LightSticker、DeskNote、更新库与 JSON 库的来源、版权声明与完整许可。四份许可均嵌入 EXE。
 
 - 基于 [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) 改造，保留 MIT 许可，见 [LICENSE](LICENSE)。将多便签窗口改为单清单，并重写绘制、输入、排序和持久化。
 - 桌面归属与置底逻辑参考 [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp)，见 [LICENSE-DeskNote](LICENSE-DeskNote)。桌面模式下用 Progman 作为窗口所有者，限制 Z 顺序。Explorer 重建时尝试重新挂接。第三方桌面外壳或拒绝最小化的窗口可能遮挡面板。
 - 更新功能使用 [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater)。发行包中的 `LICENSE-Autoupdater` 包含其 MIT 许可。
-- C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。计时器用于重试挂接桌面、长列表拖动滚动、贴边感应与动画以及定时检查更新。
+- Windows 的 JSON 读写使用 [nlohmann/json](https://github.com/nlohmann/json)，发行包内的 `LICENSE-json` 收录其 MIT 许可。
+- C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。计时器用于重试挂接桌面、长列表拖动滚动、贴边感应与动画、同步和定时检查更新。

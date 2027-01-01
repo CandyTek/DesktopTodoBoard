@@ -1,0 +1,44 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="16dp">
+    <include layout="@layout/toolbar" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingBottom="24dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp"
+                android:gravity="center_vertical" android:background="@drawable/hero">
+                <ImageView android:contentDescription="@null" android:layout_width="38dp" android:layout_height="38dp" android:padding="6dp"
+                    android:src="@drawable/ic_cloud" android:tint="@color/mint" />
+                <TextView android:id="@+id/status" style="@style/Label" android:textColor="@color/white"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_marginHorizontal="8dp" android:textSize="14sp" />
+                <ImageButton android:id="@+id/sync_now" style="@style/Icon" android:background="@drawable/mint_dot"
+                    android:layout_width="44dp" android:layout_height="44dp" android:src="@drawable/ic_sync"
+                    android:contentDescription="@string/sync_now" android:tint="@color/pine" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="16dp"
+                android:orientation="vertical" android:layout_marginTop="14dp" android:background="@drawable/card">
+                <TextView style="@style/Label" android:text="@string/sync_url" android:labelFor="@+id/url" />
+                <EditText android:importantForAutofill="no" android:id="@id/url" style="@style/Field" android:layout_marginTop="8dp"
+                    android:inputType="textUri" android:selectAllOnFocus="true" />
+                <TextView style="@style/Label" android:text="@string/account" android:layout_marginTop="14dp"
+                    android:labelFor="@+id/user" />
+                <EditText android:id="@id/user" style="@style/Field" android:layout_marginTop="8dp"
+                    android:inputType="textEmailAddress" android:autofillHints="username" />
+                <TextView style="@style/Label" android:text="@string/app_password" android:layout_marginTop="14dp"
+                    android:labelFor="@+id/password" />
+                <EditText android:id="@id/password" style="@style/Field" android:layout_marginTop="8dp"
+                    android:inputType="textPassword" android:autofillHints="password" android:saveEnabled="false" />
+                <Switch android:id="@+id/auto" android:layout_width="match_parent" android:layout_height="50dp"
+                    android:layout_marginTop="8dp" android:text="@string/automatic" />
+                <Switch android:id="@+id/unmetered" android:layout_width="match_parent" android:layout_height="48dp"
+                    android:text="@string/unmetered" />
+                <TextView style="@style/Hint" android:text="@string/auto_hint" />
+            </LinearLayout>
+            <TextView style="@style/Hint" android:text="@string/sync_hint" android:layout_margin="12dp" />
+            <TextView android:id="@+id/save" style="@style/Action" android:text="@string/sync_save"
+                android:layout_width="match_parent" android:layout_height="54dp" />
+            <TextView android:id="@+id/disconnect" style="@style/Label" android:text="@string/disconnect"
+                android:gravity="center" android:textColor="@color/coral" android:layout_marginTop="6dp"
+                android:layout_width="match_parent" android:layout_height="48dp" android:background="?android:attr/selectableItemBackground" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

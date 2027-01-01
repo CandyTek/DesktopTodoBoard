@@ -1,0 +1,8 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingHorizontal="22dp" android:paddingTop="18dp">
+    <TextView style="@style/Hint" android:text="@string/spaces" />
+    <Spinner android:id="@+id/pick_space" android:layout_width="match_parent" android:layout_height="56dp" />
+    <Switch android:id="@+id/translucent" android:layout_width="match_parent" android:layout_height="52dp"
+        android:text="@string/widget_glass" />
+    <Switch android:id="@+id/feature" android:layout_width="match_parent" android:layout_height="52dp" />
+</LinearLayout>

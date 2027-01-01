@@ -1,0 +1,6 @@
+<!-- Android 13+ uses the monochrome layer in mipmap-anydpi-v33. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="MonochromeLauncherIcon">
+    <background android:drawable="@color/launcher" />
+    <foreground android:drawable="@drawable/launcher_tick" />
+</adaptive-icon>

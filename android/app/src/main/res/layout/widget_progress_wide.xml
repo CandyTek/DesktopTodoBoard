@@ -1,0 +1,15 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/progress" android:gravity="center_vertical" android:padding="12dp">
+    <ImageView android:id="@+id/w_ring" android:layout_width="0dp" android:layout_weight="2" android:layout_height="match_parent"
+        android:scaleType="fitCenter" android:src="@drawable/ring_preview" android:contentDescription="@string/widget_progress" />
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="3"
+        android:layout_height="match_parent" android:layout_marginStart="14dp" android:gravity="center_vertical">
+        <TextView android:id="@+id/w_space" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="27dp" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end"
+            android:textColor="@color/pine" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/w_remaining" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/pine" android:textSize="21sp" android:textStyle="bold" android:maxLines="1" />
+        <TextView android:id="@+id/w_count" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/pine" android:textSize="12sp" android:maxLines="1" android:layout_marginTop="3dp" />
+    </LinearLayout>
+</LinearLayout>

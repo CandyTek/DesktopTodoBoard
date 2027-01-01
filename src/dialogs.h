@@ -1,6 +1,8 @@
 #pragma once
 #include "preferences.h"
 struct Workspaces;
+namespace syncboard { struct Service; }
+bool editDav(HWND owner, const Preferences &prefs, syncboard::Service &service);
 
 void showLicenses(HWND owner, const Preferences &prefs);
 void showAbout(HWND owner, const Preferences &prefs);

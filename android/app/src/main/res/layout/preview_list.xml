@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical" android:padding="10dp" android:background="@drawable/widget_card">
+    <include layout="@layout/widget_list_header" />
+    <ImageView android:contentDescription="@null" android:id="@+id/w_bar" android:layout_width="match_parent" android:layout_height="4dp"
+        android:layout_marginHorizontal="10dp" android:layout_marginVertical="5dp"
+        android:src="@drawable/bar_preview" android:scaleType="fitXY" />
+    <LinearLayout android:id="@+id/w_sample" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="40dp" android:paddingHorizontal="8dp"
+            android:gravity="center_vertical" android:drawableStart="@drawable/ic_circle" android:drawableTint="@color/mint"
+            android:drawablePadding="8dp" android:text="@string/example_task_a" android:textColor="@color/white" android:textSize="15sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="40dp" android:paddingHorizontal="8dp"
+            android:gravity="center_vertical" android:drawableStart="@drawable/ic_circle" android:drawableTint="@color/mint"
+            android:drawablePadding="8dp" android:text="@string/example_task_b" android:textColor="@color/white" android:textSize="15sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="40dp" android:paddingHorizontal="8dp"
+            android:gravity="center_vertical" android:drawableStart="@drawable/ic_circle" android:drawableTint="@color/mint"
+            android:drawablePadding="8dp" android:text="@string/example_task_c" android:textColor="@color/white" android:textSize="15sp" />
+    </LinearLayout>
+</LinearLayout>

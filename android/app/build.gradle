@@ -1,0 +1,34 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.candytek.todoboard'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.candytek.todoboard'
+        minSdk 26
+        targetSdk 35
+        versionCode 10200
+        versionName '1.2.0'
+        testInstrumentationRunner 'com.candytek.todoboard.DeviceChecks'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+// All runtime classes come from the Android SDK or this project.
+tasks.register('checkPlatformOnly') {
+    doLast {
+        ['debugRuntimeClasspath', 'releaseRuntimeClasspath'].each { classpath ->
+            if (!configurations[classpath].files.empty) {
+                throw new GradleException("Unexpected runtime dependencies in " + classpath)
+            }
+        }
+    }
+}

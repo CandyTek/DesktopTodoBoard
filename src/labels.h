@@ -29,6 +29,29 @@ struct Text {
 };
 
 inline constexpr Text title{L"桌面待办", L"桌面待辦", L"DesktopTodoBoard"};
+inline constexpr Text dav{L"WebDAV 同步", L"WebDAV 同步", L"WebDAV sync"};
+inline constexpr Text davSettings{L"同步设置…", L"同步設定…", L"Sync settings…"};
+inline constexpr Text davUrl{L"同步文件夹地址（HTTPS）", L"同步資料夾位址（HTTPS）", L"Sync folder URL (HTTPS)"};
+inline constexpr Text davUser{L"账号", L"帳號", L"Account"};
+inline constexpr Text davPass{L"应用密码", L"應用密碼", L"App password"};
+inline constexpr Text davSaved{L"留空沿用已保存的密码", L"留空沿用已儲存的密碼", L"Leave blank to keep the saved password"};
+inline constexpr Text davAuto{L"自动同步（修改后及每 5 分钟检查）", L"自動同步（修改後及每 5 分鐘檢查）", L"Sync automatically after edits and every 5 minutes"};
+inline constexpr Text davHint{
+    L"使用坚果云第三方应用密码。所有设备填写同一文件夹地址。首次同步将合并全部工作区和回收站，云端以可读数据保存。",
+    L"使用堅果雲第三方應用密碼。所有裝置填寫同一資料夾位址。首次同步將合併全部工作區和回收筒，雲端以可讀資料儲存。",
+    L"Use an app password and the same folder on every device. Sync merges all workspaces and trash. Files are readable on the server."};
+inline constexpr Text davInvalid{L"请检查 HTTPS 地址、账号和应用密码。更换地址或账号时需重新输入密码。", L"請檢查 HTTPS 位址、帳號及應用密碼。變更位址或帳號時需重新輸入密碼。", L"Check the HTTPS URL, account and app password. Re-enter the password after changing the URL or account."};
+inline constexpr Text davSave{L"保存并同步", L"儲存並同步", L"Save and sync"};
+inline constexpr Text davForget{L"断开连接", L"中斷連線", L"Disconnect"};
+inline constexpr Text davForgetAsk{L"移除本机凭据并停止同步？本机和云端清单都会保留。", L"移除本機憑證並停止同步？本機和雲端清單都會保留。", L"Forget credentials and stop syncing? Local and remote lists will be kept."};
+inline constexpr Text davIdle{L"未连接", L"未連線", L"Disconnected"};
+inline constexpr Text davNow{L"立即同步", L"立即同步", L"Sync now"};
+inline constexpr Text davBusy{L"正在同步…", L"正在同步…", L"Syncing…"};
+inline constexpr Text davOk{L"同步完成", L"同步完成", L"Synced"};
+inline constexpr Text davError{L"同步未完成，请检查网络和文件夹权限。", L"同步未完成，請檢查網路和資料夾權限。", L"Check the network and folder permissions."};
+inline constexpr Text davAuth{L"登录失败，请检查账号、应用密码及访问权限。", L"登入失敗，請檢查帳號、應用密碼及存取權限。", L"Check your account, app password and permissions."};
+inline constexpr Text davNoTag{L"服务器未提供可用于并发保护的 ETag，已停止写入。", L"伺服器未提供可用的 ETag，已停止寫入。", L"Server did not supply a strong ETag. Writes stopped."};
+inline constexpr Text davDataError{L"同步数据或本地文件异常，请检查后重新载入。", L"同步資料或本機檔案異常，請檢查後重新載入。", L"Check local files and sync data, then reload."};
 inline constexpr Text updates{L"软件更新", L"軟體更新", L"Software update"};
 inline constexpr Text checkNow{L"检查更新…", L"檢查更新…", L"Check for updates…"};
 inline constexpr Text frequency{L"更新频次", L"更新頻率", L"Update frequency"};
@@ -154,11 +177,11 @@ inline constexpr Text saveError{
     L"無法儲存。請檢查磁碟權限或檔案是否已被修改。\n若檔案已變更，請先複製輸入內容，取消編輯後按 F5 重新載入。",
     L"Could not save. Check disk permissions and external changes.\nIf the file changed, copy your input, cancel editing and press F5 to reload."};
 inline constexpr Text reloadError{
-    L"读取失败。请检查 board.md 的编码和清单格式，当前列表已保留。",
-    L"讀取失敗。請檢查 board.md 的編碼和清單格式，目前清單已保留。",
-    L"Could not reload. Check the encoding and format of board.md. The current list was kept."};
+    L"读取失败。请检查 board.json 的编码和清单格式，当前列表已保留。",
+    L"讀取失敗。請檢查 board.json 的編碼和清單格式，目前清單已保留。",
+    L"Could not reload. Check the encoding and format of board.json. The current list was kept."};
 inline constexpr Text openError{
-    L"无法打开待办数据。请检查目录权限、board.md 格式或旧文件编码。\n没有覆盖原始文件。",
-    L"無法開啟待辦資料。請檢查資料夾權限、board.md 格式或舊檔案編碼。\n未覆寫原始檔案。",
-    L"Could not open tasks. Check folder permissions, board.md format or legacy file encoding.\nThe original files were left intact."};
+    L"无法打开待办数据。请检查目录权限、board.json 格式或旧文件编码。\n没有覆盖原始文件。",
+    L"無法開啟待辦資料。請檢查資料夾權限、board.json 格式或舊檔案編碼。\n未覆寫原始檔案。",
+    L"Could not open tasks. Check folder permissions, board.json format or legacy file encoding.\nThe original files were left intact."};
 } // namespace label

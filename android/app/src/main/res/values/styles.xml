@@ -1,0 +1,75 @@
+<resources>
+    <style name="AppTheme" parent="BaseTheme" />
+    <style name="PlatformTheme" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="PlatformSheet" parent="android:style/Theme.Material.Light.Dialog.NoActionBar" />
+    <bool name="light_bars">true</bool>
+    <style name="BaseTheme" parent="PlatformTheme">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/pine</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="SheetTheme" parent="PlatformSheet">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:backgroundDimAmount">0.36</item>
+    </style>
+    <style name="Label">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:gravity">center_vertical</item>
+    </style>
+    <style name="Title" parent="Label">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">21sp</item>
+    </style>
+    <style name="Hint" parent="Label">
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="Icon">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">centerInside</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:tint">@color/ink</item>
+    </style>
+    <style name="Action" parent="Label">
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@drawable/primary</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:paddingHorizontal">20dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:gravity">center</item>
+    </style>
+    <style name="Secondary" parent="Action">
+        <item name="android:background">@drawable/secondary</item>
+        <item name="android:textColor">@color/accent</item>
+    </style>
+    <style name="Field" parent="Label">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:background">@drawable/field</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColorHint">@color/muted</item>
+    </style>
+    <style name="WidgetIcon">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+</resources>

@@ -1,0 +1,17 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="9dp" android:gravity="center_vertical" android:background="@drawable/pill">
+    <ImageView android:id="@+id/w_add" style="@style/WidgetIcon" android:background="@drawable/dot"
+        android:src="@drawable/ic_plus" android:tint="@color/white" android:contentDescription="@string/new_task" />
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center_vertical" android:layout_marginStart="11dp">
+        <TextView android:id="@+id/w_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/capture" android:textSize="15sp" android:textStyle="bold" android:textColor="@color/ink"
+            android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/w_space" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/example_space" android:textColor="@color/muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <ImageView android:id="@+id/w_pin" style="@style/WidgetIcon" android:src="@drawable/ic_pin"
+        android:tint="@color/amber" android:contentDescription="@string/pin" />
+    <ImageView android:id="@+id/w_later" style="@style/WidgetIcon" android:src="@drawable/ic_later"
+        android:tint="@color/lavender" android:contentDescription="@string/later" />
+</LinearLayout>

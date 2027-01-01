@@ -168,8 +168,45 @@ struct Canvas {
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
         fmt.SetLineAlignment(StringAlignmentCenter);
         fmt.SetTrimming(StringTrimmingEllipsisCharacter);
-        g.DrawString(s.c_str(), -1, f.GetLastStatus() == Ok ? &f : &fallback,
-                     RectF(x, cy - size, w, 2 * size), &fmt, &brush);
+        auto regular = f.GetLastStatus() == Ok ? &f : &fallback;
+        // GDI+ does not link YaHei to an emoji font for supplementary symbols.
+        // Split just those runs, keeping CJK glyphs and spaces in the panel font.
+        auto emoji = [](wchar_t c) {
+            return (c >= 0xd83c && c <= 0xd83e) || (c >= 0x2600 && c <= 0x27bf);
+        };
+        if (std::any_of(s.begin(), s.end(), emoji)) {
+            Font symbols(L"Segoe UI Emoji", size, style, UnitPixel);
+            if (symbols.GetLastStatus() == Ok) {
+                struct Run { int start, count; Font *font; float width; };
+                std::vector<Run> runs;
+                float width = 0;
+                fmt.SetAlignment(StringAlignmentNear);
+                fmt.SetFormatFlags(StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
+                for (size_t i = 0; i < s.size() && width < w;) {
+                    size_t begin = i;
+                    bool symbol = emoji(s[i]);
+                    do {
+                        if (IS_HIGH_SURROGATE(s[i]) && i + 1 < s.size() && IS_LOW_SURROGATE(s[i + 1])) ++i;
+                        ++i;
+                    } while (i < s.size() && (emoji(s[i]) == symbol || s[i] == 0xfe0f || s[i] == 0x200d));
+                    auto font = symbol ? &symbols : regular;
+                    RectF bounds;
+                    g.MeasureString(s.data() + begin, int(i - begin), font, PointF(0, 0), &fmt, &bounds);
+                    runs.push_back({int(begin), int(i - begin), font, bounds.Width});
+                    width += bounds.Width;
+                }
+                float offset = std::max(0.f, w - width);
+                if (align == StringAlignmentCenter) x += offset / 2;
+                if (align == StringAlignmentFar) x += offset;
+                for (auto &run : runs) {
+                    g.DrawString(s.data() + run.start, run.count, run.font, RectF(x, cy - size, w, 2 * size), &fmt, &brush);
+                    x += run.width;
+                    w -= run.width;
+                }
+                return;
+            }
+        }
+        g.DrawString(s.c_str(), -1, regular, RectF(x, cy - size, w, 2 * size), &fmt, &brush);
     }
     void check(float x, float y, float s, ARGB c) {
         line(x - 6 * s, y, x - 2 * s, y + 4 * s, c, 2.3f * s);

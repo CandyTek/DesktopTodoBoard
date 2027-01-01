@@ -1,0 +1,18 @@
+<resources>
+    <color name="background">#F1F5F3</color>
+    <color name="launcher">#77E6C3</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="glass_surface">#DFFFFFFF</color>
+    <color name="button">#09684F</color>
+    <color name="ink">#142F29</color>
+    <color name="muted">#59716B</color>
+    <color name="pine">#103E35</color>
+    <color name="accent">#09684F</color>
+    <color name="mint">#81EBC1</color>
+    <color name="mint_pale">#D5F4E6</color>
+    <color name="amber">#AE601D</color>
+    <color name="coral">#AD4238</color>
+    <color name="lavender">#7562AA</color>
+    <color name="subtle">#F0F5F2</color>
+    <color name="white">#FFFFFF</color>
+</resources>

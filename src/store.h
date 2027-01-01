@@ -4,6 +4,8 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+bool validId(const std::string &id);
+std::string newId();
 enum class Group { pinned, inProgress, unplanned, completed };
 inline constexpr Group groups[] = {Group::pinned, Group::inProgress, Group::unplanned, Group::completed};
 struct Task {
@@ -11,6 +13,7 @@ struct Task {
     bool done = false;
     bool unplanned = false; // Retained while completed, including in the trash.
     bool pinned = false;
+    std::string id = newId();
     Group group() const {
         if (done) return Group::completed;
         if (pinned) return Group::pinned;
@@ -20,6 +23,7 @@ struct Task {
 struct Board {
     std::wstring name = L"Default";
     std::vector<Task> tasks, trash;
+    std::string id = newId();
     void erase(int index);
     void restore();
     void move(int from, int to);
@@ -49,3 +53,8 @@ struct Store {
 fs::path dataDirectory();
 fs::path legacyDirectory();
 std::wstring trim(const std::wstring &s);
+std::string utf8(const std::wstring &s);
+std::wstring wide(const std::string &s);
+std::wstring taskText(const std::string &s);
+std::string readFile(const fs::path &path);
+void atomicWrite(const fs::path &path, const std::string &bytes, bool backup = false);

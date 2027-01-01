@@ -1,4 +1,5 @@
 #include "dialogs.h"
+#include "dav.h"
 #include "panel.h"
 #include "resources.h"
 #include <commctrl.h>
@@ -35,7 +36,8 @@ INT_PTR CALLBACK LicenseProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
                        licenseText(IDR_LICENSE, prefs) + L"\r\n\r\n" + prefs.tr(label::deskNote) +
                        L"\r\nhttps://github.com/yophon/desknote\r\n\r\n" + licenseText(IDR_DESKNOTE, prefs) +
                        L"\r\n\r\ngithub-releases-autoupdater\r\n"
-                       L"https://github.com/CandyTek/github-releases-autoupdater\r\n\r\n" + licenseText(IDR_UPDATER, prefs);
+                       L"https://github.com/CandyTek/github-releases-autoupdater\r\n\r\n" + licenseText(IDR_UPDATER, prefs) +
+                       L"\r\n\r\nnlohmann/json\r\n" + licenseText(IDR_JSON, prefs);
         SetDlgItemTextW(dialog, IDC_NOTICES, notices.c_str());
         SetFocus(GetDlgItem(dialog, IDOK));
         return FALSE;
@@ -332,7 +334,88 @@ INT_PTR CALLBACK ThemeProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
     state->preview();
     return TRUE;
 }
+struct DavDialog {
+    const Preferences &prefs;
+    syncboard::Service &service;
+};
+
+INT_PTR CALLBACK DavProc(HWND dialog, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_INITDIALOG) SetWindowLongPtrW(dialog, DWLP_USER, lp);
+    auto state = reinterpret_cast<DavDialog *>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (!state) return FALSE;
+    auto &prefs = state->prefs;
+    auto &service = state->service;
+    auto &old = service.account;
+    if (msg == WM_INITDIALOG) {
+        auto labelFor = [&](int id, const label::Text &t) { SetDlgItemTextW(dialog, id, prefs.tr(t)); };
+        SetWindowTextW(dialog, prefs.tr(label::dav));
+        labelFor(IDC_DAV_URL_LABEL, label::davUrl);
+        labelFor(IDC_DAV_USER_LABEL, label::davUser);
+        labelFor(IDC_DAV_PASS_LABEL, label::davPass);
+        labelFor(IDC_DAV_AUTO, label::davAuto);
+        labelFor(IDC_DAV_HINT, label::davHint);
+        labelFor(IDC_DAV_FORGET, label::davForget);
+        labelFor(IDOK, label::davSave);
+        labelFor(IDCANCEL, label::cancel);
+        SetDlgItemTextW(dialog, IDC_DAV_URL, old.url.c_str());
+        SetDlgItemTextW(dialog, IDC_DAV_USER, old.user.c_str());
+        SetDlgItemTextW(dialog, IDC_DAV_STATUS, service.status.c_str());
+        CheckDlgButton(dialog, IDC_DAV_AUTO, old.automatic ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(GetDlgItem(dialog, IDC_DAV_FORGET), old.configured());
+        if (old.configured()) SendDlgItemMessageW(dialog, IDC_DAV_PASS, EM_SETCUEBANNER, TRUE,
+                                                  reinterpret_cast<LPARAM>(prefs.tr(label::davSaved)));
+        return TRUE;
+    }
+    if (msg != WM_COMMAND) return FALSE;
+    auto get = [&](int id) {
+        std::wstring s(size_t(GetWindowTextLengthW(GetDlgItem(dialog, id))) + 1, 0);
+        s.resize(GetDlgItemTextW(dialog, id, s.data(), int(s.size())));
+        return s;
+    };
+    try {
+        switch (LOWORD(wp)) {
+        case IDCANCEL:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        case IDC_DAV_FORGET:
+            if (MessageBoxW(dialog, prefs.tr(label::davForgetAsk), prefs.tr(label::dav),
+                            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES) {
+                service.configure({});
+                EndDialog(dialog, IDOK);
+            }
+            return TRUE;
+        case IDOK: {
+            syncboard::Account next;
+            next.url = trim(get(IDC_DAV_URL));
+            if (!next.url.empty() && next.url.back() != L'/') next.url += L'/';
+            if (next.url == L"https://dav.jianguoyun.com/dav/") next.url += L"DesktopTodoBoard/";
+            next.user = trim(get(IDC_DAV_USER));
+            next.password = get(IDC_DAV_PASS);
+            next.automatic = IsDlgButtonChecked(dialog, IDC_DAV_AUTO) == BST_CHECKED;
+            bool same = old.configured() && old.url == next.url && old.user == next.user;
+            next.key = same ? old.key : newId();
+            if (same && next.password.empty()) next.password = old.password;
+            if (!syncboard::validAccount(next)) {
+                MessageBoxW(dialog, prefs.tr(label::davInvalid), prefs.tr(label::dav), MB_ICONWARNING);
+                return TRUE;
+            }
+            service.configure(next);
+            EndDialog(dialog, IDOK);
+            return TRUE;
+        }
+        }
+    } catch (const std::exception &) {
+        MessageBoxW(dialog, prefs.tr(label::davDataError), prefs.tr(label::dav), MB_ICONWARNING);
+    }
+    return FALSE;
+}
 } // namespace
+
+bool editDav(HWND owner, const Preferences &prefs, syncboard::Service &service) {
+    DavDialog state{prefs, service};
+    return DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_DAV), owner, DavProc,
+                           reinterpret_cast<LPARAM>(&state)) == IDOK;
+}
 
 bool editHotkey(HWND owner, Preferences &prefs, bool (*apply)(WORD), bool raise) {
     HotkeyDialog state{prefs, apply, raise ? prefs.raiseKey : prefs.quickKey,

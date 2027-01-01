@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="16dp">
+    <include layout="@layout/toolbar" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none">
+        <LinearLayout android:id="@+id/previews" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingBottom="22dp" android:orientation="vertical">
+            <TextView style="@style/Hint" android:text="@string/widget_hint" android:paddingHorizontal="6dp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -1,0 +1,17 @@
+<resources>
+    <style name="PlatformTheme" parent="android:style/Theme.Material.NoActionBar" />
+    <style name="PlatformSheet" parent="android:style/Theme.Material.Dialog.NoActionBar" />
+    <bool name="light_bars">false</bool>
+    <color name="background">#0F1B18</color>
+    <color name="surface">#192B26</color>
+    <color name="glass_surface">#E8192B26</color>
+    <color name="ink">#EDF8F3</color>
+    <color name="muted">#ACBFB9</color>
+    <color name="accent">#81EBC1</color>
+    <color name="button">#10765D</color>
+    <color name="mint_pale">#1E4036</color>
+    <color name="amber">#FFBC78</color>
+    <color name="coral">#FFAA9A</color>
+    <color name="lavender">#C7B5FF</color>
+    <color name="subtle">#12201D</color>
+</resources>

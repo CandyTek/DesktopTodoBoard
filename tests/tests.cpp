@@ -147,7 +147,7 @@ int wmain(int argc, wchar_t **argv) {
     CHECK(fs::create_directory(dir));
     std::ofstream(dir / "tasks.txt", std::ios::binary) << "\r\n\xb2\xe2\xca\xd4|x||\r\nitem|||\r\n";
     std::ofstream(dir / "trash.txt") << "旧任务\n";
-    Store store{dir / "board.md", {}};
+    Store store{dir / "board.json", {}};
     auto importedData = store.open(dir);
     auto &b = importedData.current();
     CHECK(b.tasks.size() == 2 && b.tasks[0].text == L"测试" && b.tasks[0].done && !b.tasks[1].done);
@@ -164,12 +164,13 @@ int wmain(int argc, wchar_t **argv) {
     auto &loaded = copyData.current();
     CHECK(loaded.tasks.back().text == b.tasks.back().text && loaded.trash.back().done);
     CHECK(loaded.trash.back().text == b.trash.back().text);
-    CHECK(fs::exists(dir / "board.md.bak"));
+    CHECK(fs::exists(dir / "board.json.bak"));
+    CHECK(loaded.id == b.id && loaded.tasks.back().id == b.tasks.back().id);
     std::ofstream(store.path) << "invalid";
     try {
         store.reload();
         CHECK(false);
-    } catch (const std::runtime_error &) {
+    } catch (const std::exception &) {
     }
     try {
         store.save(importedData);
@@ -181,9 +182,31 @@ int wmain(int argc, wchar_t **argv) {
         b.erase(0);
     }
     CHECK(b.trash.size() == 20);
-    std::ofstream(store.path) << "# Todo\n- [ ] 原有任务\n- [X] 完成\n## Trash\n- [ ] 已删除\n";
+    fs::remove(store.path);
+    store.snapshot.clear();
+    auto markdown = dir / "board.md";
+    const std::string multi = "# Workspace: 工作\n+* [ ] 备忘 📝\n  第二行\n## Trash\n+ [x] 复核\n# Workspace: 家庭\n* [ ] 鲜花\n";
+    atomicWrite(markdown, multi);
+    {
+        Store upgrade{dir / "upgraded.json", {}};
+        auto upgraded = upgrade.open({});
+        CHECK(upgraded.size() == 2 && upgraded.current().tasks.size() == 1);
+        auto &note = upgraded.current().tasks.front();
+        CHECK(note.text == L"备忘 📝\r\n第二行" && note.pinned && note.unplanned && !note.done);
+        CHECK(upgraded.current().trash.front().done && upgraded.current().trash.front().pinned);
+        CHECK(upgraded.boards.back().tasks.front().group() == Group::unplanned);
+        CHECK(readFile(markdown) == multi);
+        CHECK(upgrade.open({}).current().tasks.front().id == note.id);
+        atomicWrite(upgrade.path, R"({"version":1,"workspaces":[{"name":"例子","tasks":[{"text":"你好"}]}]})");
+        auto minimal = upgrade.reload();
+        CHECK(validId(minimal.current().id) && validId(minimal.current().tasks[0].id));
+        CHECK(upgrade.reload().current().id == minimal.current().id);
+        CHECK(!minimal.current().tasks[0].done);
+    }
+    std::ofstream(markdown) << "# Todo\n- [ ] 原有任务\n- [X] 完成\n## Trash\n- [ ] 已删除\n";
     store.defaultName = L"默认工作区";
-    auto spaces = store.reload();
+    auto spaces = store.open(dir);
+    CHECK(fs::exists(markdown) && fs::exists(store.path));
     CHECK(spaces.size() == 1 && spaces.current().name == L"默认工作区");
     CHECK(spaces.current().tasks[0].group() == Group::inProgress);
     CHECK(spaces.current().tasks[1].group() == Group::completed);
@@ -221,9 +244,10 @@ int wmain(int argc, wchar_t **argv) {
     readBack.removeCurrent();
     readBack.removeCurrent();
     CHECK(readBack.size() == 1 && readBack.current().trash.front().text == L"已删除");
-    std::ofstream(store.path) << "# Workspace: A\n# Workspace: A\n";
+    std::ofstream(markdown) << "# Workspace: A\n# Workspace: A\n";
     try {
-        store.reload();
+        Store invalid{dir / "bad.json", {}};
+        invalid.open({});
         CHECK(false);
     } catch (const std::runtime_error &) {
     }
@@ -375,7 +399,7 @@ int wmain(int argc, wchar_t **argv) {
         sample.width = 360;
         sample.theme = {0xe7e9fc, 0x14263a, 0x3264fa, 36, 255};
         sample.language = Language::english;
-        sample.board().tasks = {{L"Task"}};
+        sample.board().tasks = {{L"Task 📝 记录 🌸"}};
         sample.sync();
         CHECK(sample.line() == 51);
         std::vector<DWORD> pixels(sample.width * sample.height());
@@ -422,7 +446,7 @@ int wmain(int argc, wchar_t **argv) {
     if (argc > 1 && std::wstring(argv[1]) == L"--check-import") {
         auto tmp = dir;
         CHECK(fs::create_directory(tmp));
-        Store imported{tmp / "test.md", {}};
+        Store imported{tmp / "test.json", {}};
         auto copy = imported.open(legacyDirectory()).current();
         auto pending = std::count_if(copy.tasks.begin(), copy.tasks.end(), [](const Task &t) { return !t.done; });
         std::cout << "tasks " << copy.tasks.size() << " pending " << pending << " trash "

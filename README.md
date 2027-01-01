@@ -2,15 +2,52 @@
 
 # DesktopTodoBoard
 
-DesktopTodoBoard is a standalone desktop to-do list for 64-bit Windows 10 and 11. Double-click `DesktopTodoBoard.exe` to start it. The panel stays behind regular windows by default. Press Win+D to see it on your desktop or Ctrl+Alt+T to bring it to the front temporarily. It has no taskbar button. Use the mint-green check mark in the system tray to show or hide the panel or quit the app.
+DesktopTodoBoard is an offline to-do list for 64-bit Windows 10 and 11 and Android phones and tablets. Optional WebDAV sync exchanges incremental changes between devices.
+
+On Windows, double-click `DesktopTodoBoard.exe` to start it. The panel stays behind regular windows by default. Press Win+D to see it on your desktop or Ctrl+Alt+T to bring it to the front temporarily. It has no taskbar button. Use the mint-green check mark in the system tray to show or hide the panel or quit the app.
 
 Download the archive ending in `-windows-x64.zip` from [GitHub Releases](https://github.com/CandyTek/DesktopTodoBoard/releases), extract it, and run the executable.
 
 ![DesktopTodoBoard with sample tasks](preview.png)
 
+## Android phones and tablets
+
+Use Android 8.0 or later. Tap the workspace name to switch lists, or use the sidebar on a wide screen. Tap text to edit it, check a circle to mark a task complete, or long press the text to drag a task within its section. The menu on each row includes pinning, reordering, moving between workspaces and deletion. The top-right menu manages workspaces, restores deleted tasks, and imports and exports JSON backups.
+
+<p>
+  <img src="docs/android.png" width="264" alt="Android task list with sample data">
+  <img src="docs/widgets.png" width="264" alt="List, focus, progress and quick entry widgets">
+</p>
+
+Open the widgets gallery from the top bar and choose **Add widget**. You can also long press an empty part of the home screen and find **Todo Board** in the widget picker.
+
+| Widget | Suggested size | Home screen actions |
+| --- | --- | --- |
+| Task list | 4 × 3 | Scroll, check or uncheck a task, tap the count to hide completed tasks, add items or sync |
+| Focus | 4 × 2 | Cycle through tasks, edit or complete one, optionally limit the view to pinned tasks |
+| Progress | 2 × 2 | Open the list, track one or all workspaces, widen the widget to see the remaining count |
+| Quick entry | 4 × 1 | Open a small editor, add a regular, pinned or later task and return to where you were |
+
+Each widget can follow the current workspace or stay on a particular list. Tap its workspace name to cycle through lists. Use **Home screen widgets → Customize** to adjust individual widgets, including background translucency. Consider who can see the home screen when choosing a workspace.
+
+## WebDAV sync
+
+The apps work offline. To sync, start with the device that has your main list.
+
+1. On Windows right-click the panel or tray icon, then choose **WebDAV sync → Sync settings…**. On Android tap the cloud in the top bar.
+2. Use the same dedicated HTTPS folder, account and app password on all devices. The Nutstore default is `https://dav.jianguoyun.com/dav/DesktopTodoBoard/`. Entering the Nutstore service root automatically adds `DesktopTodoBoard/`. On other services, create the parent folder first. The server must honor conditional writes and MOVE with overwrite disabled.
+3. Choose **Save and sync**. With automatic sync off, use **Sync now** in the Windows submenu, the Android overflow menu or the sync screen. Changing the URL or account requires entering the password again.
+4. The first sync merges workspaces, tasks and trash. Checking a task on one device and editing it on another preserves both changes. Concurrent edits to the same task text keep two copies. Workspace deletion propagates to other devices. Back up important data first.
+
+Automatic sync batches edits for about eight seconds. Windows polls about every five minutes. Android checks on foreground use and asks JobScheduler for a 15-minute background interval. Power management can defer these jobs. The unmetered option applies to automatic sync. An explicit sync uses the current network.
+
+ETag checks avoid downloading an unchanged index. Devices normally fetch only missing patches. Checking a box leaves task text out of the patch. Small changes to long notes can send just a replacement fragment. A snapshot holds up to 31 following patches before the next write creates a fresh snapshot. The arrows in sync status count application payload bytes, excluding HTTP headers, TLS and other network overhead. See [protocol and recovery](docs/sync.md).
+
+Windows protects account details with DPAPI. Android uses Android Keystore. Lists travel over HTTPS and remain readable on the server. There is no end-to-end encryption. Theme, shortcuts, selected workspace and widget settings stay local. Disconnecting removes local credentials and the sync baseline while retaining local and remote lists. Let the app manage the server directory. Make manual edits in the local JSON file.
+
 ## Migrating from Rainmeter
 
-On first launch, if there is no local `board.md`, DesktopTodoBoard looks for `tasks.txt` and `trash.txt` in `Rainmeter\Skins\rainmeter-todo\todo\` under your Documents folder. It reads UTF-8 and GBK files and preserves task text, order, and completion status. Recurrence rules, importance flags, and refresh scripts from the old skin are skipped. If the files are missing, the app starts with an empty list.
+On first launch on Windows, if both `board.json` and `board.md` are missing, DesktopTodoBoard looks for `tasks.txt` and `trash.txt` in `Rainmeter\Skins\rainmeter-todo\todo\` under your Documents folder. It reads UTF-8 and GBK files and preserves task text, order, and completion status. Recurrence rules, importance flags, and refresh scripts from the old skin are skipped. If the files are missing, the app starts with an empty list.
 
 This one-time import leaves the original files untouched. To prevent the two panels from overlapping, unload the old skin in Rainmeter's Manage window. DesktopTodoBoard runs independently and requires no Rainmeter installation, browser, network connection, or administrator privileges.
 
@@ -98,34 +135,44 @@ The app checks stable GitHub Releases and accepts only the matching Windows x64 
 
 ## Data and backups
 
-Right-click the panel or tray icon and choose **Open data folder** to see the active folder. The default folder is `%LOCALAPPDATA%\DesktopTodoBoard\`. It contains the UTF-8 task list `board.md`, the previous version `board.md.bak`, and `settings.ini`, which stores the layout, window modes, section collapse states, shortcuts, theme, and language preferences.
+On Windows right-click the panel or tray icon and choose **Open data folder**. The default location is `%LOCALAPPDATA%\DesktopTodoBoard\`.
 
-When saving the list, the app writes a temporary file before replacing the original. It refuses to overwrite the file if it detects external changes. To restore a backup, quit the app, save a separate copy of the current file, and copy `board.md.bak` to `board.md`.
+| File | Contents |
+| --- | --- |
+| `board.json` | Readable UTF-8 workspaces, tasks and trash in array order |
+| `board.json.bak` | Previous Windows save |
+| `settings.ini` | Layout, window behavior, shortcuts, theme and language |
+| `webdav.dpapi` | Connection settings protected for the current Windows user |
+| `webdav.state` | Local sync baseline, including task text. Keep private |
 
-The app automatically moves legacy `# Todo` lists and their trash into the default workspace. Unfinished tasks go into **In progress**. The first save writes the new format. Older versions cannot read it, so keep a copy of the old list before saving if you might need to roll back.
+**Upgrading from 1.1 or earlier** — Quit the old app first. If `board.json` is missing, the new version imports the existing `board.md` once. It keeps sections, order, line breaks, completion state and trash. Legacy `# Todo` lists map to the default workspace. The original file stays unchanged. Later edits go to JSON and are invisible to old versions. If a sync baseline exists but the board is missing, the app stops writing to prevent accidental replacement with an empty list.
 
-External programs can edit the UTF-8 file directly and trigger a reload. Each workspace starts with `# Workspace: Name` and must have a unique, nonempty name. The marker `-` means **In progress** and `*` means **Unplanned**. The markers `+` and `+*` indicate tasks pinned from **In progress** and **Unplanned**, respectively. To mark a task complete, change only the character inside the brackets. Indent each continuation line with two spaces. Each workspace lists deleted tasks under `## Trash`, from oldest to newest by deletion time. Older versions cannot read files containing pin markers.
+Edit `board.json` in UTF-8 and press F5 or run `DesktopTodoBoard.exe --reload`. Use unique, nonempty workspace names. Keep existing IDs intact. New records may omit `id` and the app will assign one. Boolean fields default to false. A minimal board looks like this.
 
-```markdown
-# Workspace: Work
-+ [ ] Confirm the release date
-- [x] Send meeting notes
-* [ ] Explore topics for next quarter
-- [ ] Draft this week's plan
-  Submit by Friday
-
-## Trash
-- [ ] Previously deleted task
-
-# Workspace: Personal
-- [ ] Buy groceries
-
-## Trash
+```json
+{
+  "version": 1,
+  "workspaces": [
+    {
+      "name": "Work",
+      "tasks": [
+        { "text": "Confirm release date", "pinned": true },
+        { "text": "Send meeting notes", "done": true },
+        { "text": "Draft this week's plan\nSubmit by Friday", "unplanned": true }
+      ],
+      "trash": []
+    }
+  ]
+}
 ```
+
+Windows writes a temporary file before replacing the original. It refuses to overwrite external modifications. To restore a backup, pause automatic sync, quit the app, save a separate copy of the current list and copy the backup to `board.json`. Review the result before syncing. Android uses the system document picker. Importing a backup creates independent workspaces with numbered suffixes for duplicate names and preserves the existing data.
 
 Only one instance runs per Windows sign-in session. To use a custom data folder, quit the running instance and run `DesktopTodoBoard.exe --data "D:\Todo"`. This mode skips the automatic import from the old Rainmeter skin.
 
 ## Building from source
+
+### Windows
 
 Install the **Desktop development with C++** workload in Visual Studio 2022, including the Windows SDK, CMake, and Ninja. Run these commands in PowerShell.
 
@@ -138,7 +185,22 @@ The script builds the x64 Release executable, runs CTest, and copies the executa
 
 From the repository root, run `.\build\Release\BoardTests.exe --preview` to regenerate the preview with sample tasks. Use `--check-import` to inspect the current user's legacy list without modifying it.
 
-On first configuration CMake downloads and verifies a pinned copy of the updater. To use a local checkout, pass `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=path` when configuring CMake. The default version comes from `CMakeLists.txt`. The release workflow embeds the three numeric components of the tag and checks the executable's version before packaging it.
+On first configuration CMake downloads and verifies pinned copies of the updater and nlohmann/json. To use a local checkout, pass `-DFETCHCONTENT_SOURCE_DIR_AUTOUPDATER=path` and `-DFETCHCONTENT_SOURCE_DIR_BOARD_JSON=path` when configuring CMake. The default version comes from `CMakeLists.txt`. The release workflow embeds the three numeric components of the tag and checks the executable's version before packaging it.
+
+### Android
+
+Use JDK 17 or 21 and Android SDK Platform 35. Open `android` in Android Studio or run the following in the repository root. Replace `SERIAL` with the target device from `adb devices`.
+
+```powershell
+.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly
+adb -s SERIAL install -r android\app\build\outputs\apk\debug\app-debug.apk
+adb -s SERIAL install -t -r android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb -s SERIAL shell am instrument -w com.candytek.todoboard.test/com.candytek.todoboard.DeviceChecks
+```
+
+The app uses Java 11, XML and Android platform APIs. `checkPlatformOnly` verifies that debug and release have no runtime dependencies, including Support and AndroidX. The instrumentation checks use sample data and an in-memory WebDAV server. Build an unsigned release with `:app:assembleRelease` and sign it with your own key. Keep the same key for upgrades. Uninstalling clears local tasks and widgets.
+
+On Windows, set `JAVA_HOME` and `ANDROID_HOME`, install SDK Build Tools 35.0.0 and run `.\android\package-release.ps1` in PowerShell 7. The script checks the [Gradle checksums](https://gradle.org/release-checksums/), builds, lints, signs and verifies a release APK, then writes it to `dist` with its checksum. On first use it creates a signing key and a DPAPI-protected password in `%LOCALAPPDATA%\DesktopTodoBoardSigning\`. Securely back up the key and its password. The DPAPI file is tied to the current Windows user. Keep signing materials private. Use `-Offline` with a populated dependency cache.
 
 ## Publishing a Windows release manually
 
@@ -148,9 +210,10 @@ Leave the version blank to generate a tag in the format `vYEAR.MONTH.RUN_NUMBER`
 
 ## Implementation and licensing
 
-DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker, DeskNote, and the updater offline. All three licenses are embedded in the executable.
+DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or right-click the panel or tray icon and choose **Open-source licenses…** to view the source references, copyright notices, and full licenses for LightSticker, DeskNote, the updater and the JSON library offline. All four licenses are embedded in the executable.
 
 - DesktopTodoBoard is based on [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) and retains its [MIT license](LICENSE). A single task list replaces the multiple sticky note windows. Rendering, input handling, reordering, and storage have been rewritten.
 - Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). In desktop mode the panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
 - Updates use [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater). Its MIT license is included as `LICENSE-Autoupdater` in the release archive.
-- The app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, edge detection and animation, and scheduled update checks.
+- Windows JSON support uses [nlohmann/json](https://github.com/nlohmann/json). The release archive includes its MIT license as `LICENSE-json`.
+- The Windows app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, edge detection and animation, sync and scheduled update checks.

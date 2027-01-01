@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="18dp" android:gravity="center_vertical" android:background="@drawable/pill">
+    <ImageView android:id="@+id/w_add" style="@style/WidgetIcon" android:layout_width="50dp" android:layout_height="50dp"
+        android:background="@drawable/dot" android:src="@drawable/ic_plus" android:tint="@color/white"
+        android:contentDescription="@string/new_task" />
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:gravity="center_vertical" android:layout_marginStart="14dp">
+        <TextView android:id="@+id/w_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/capture" android:textSize="18sp" android:textStyle="bold" android:textColor="@color/ink" />
+        <TextView android:id="@+id/w_space" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/example_space" android:textColor="@color/muted" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:id="@+id/w_pin" android:layout_width="92dp" android:layout_height="48dp"
+        android:gravity="center" android:background="@drawable/focus_button" android:text="@string/pin"
+        android:textSize="14sp" android:textColor="#8E4B1D" android:drawableStart="@drawable/ic_pin"
+        android:paddingHorizontal="14dp" android:drawableTint="#8E4B1D" />
+    <TextView android:id="@+id/w_later" android:layout_width="104dp" android:layout_height="48dp"
+        android:gravity="center" android:layout_marginStart="10dp" android:background="@drawable/secondary"
+        android:text="@string/later" android:textSize="14sp" android:textColor="@color/accent"
+        android:drawableStart="@drawable/ic_later" android:paddingHorizontal="14dp" android:drawableTint="@color/accent" />
+</LinearLayout>

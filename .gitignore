@@ -23,3 +23,19 @@ CMakeUserPresets.json
 /out/
 /dist/
 *.user
+
+# Android and local signing
+/android/.gradle/
+/android/.idea/
+/android/**/build/
+/android/build/
+/android/local.properties
+*.jks
+*.p12
+*.idsig
+*.keystore
+*.apk
+*.dpapi
+*.aab
+*.iml
+webdav.state

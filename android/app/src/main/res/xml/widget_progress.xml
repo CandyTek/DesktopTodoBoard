@@ -1,0 +1,11 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:targetApi="s"
+    android:previewImage="@drawable/preview_progress"
+    android:minWidth="116dp" android:minHeight="110dp"
+    android:minResizeWidth="98dp" android:minResizeHeight="100dp"
+    android:targetCellWidth="2" android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_progress" android:previewLayout="@layout/widget_progress"
+    android:description="@string/widget_progress_detail"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />
