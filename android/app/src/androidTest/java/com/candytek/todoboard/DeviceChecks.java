@@ -3,6 +3,8 @@ package com.candytek.todoboard;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -13,8 +15,11 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.RemoteViews;
 
+import com.rc.updater.Updater;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -38,8 +43,9 @@ public final class DeviceChecks extends Instrumentation {
         try {
             Board sample = model();
             sync(sample);
+            updater();
             previews(GalleryActivity.example(getTargetContext()));
-            result.putString("checks", "local JSON, editing, merge, DAV, widgets OK");
+            result.putString("checks", "local JSON, editing, merge, DAV, widgets, RC updater OK");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             result.putString("failure", error.getClass().getSimpleName() + " at " + error.getStackTrace()[0]);
@@ -50,6 +56,21 @@ public final class DeviceChecks extends Instrumentation {
                 }
             }
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void updater() throws Exception {
+        Context c = getTargetContext();
+        PackageInfo app = c.getPackageManager().getPackageInfo(c.getPackageName(), PackageManager.GET_META_DATA);
+        Bundle metadata = app.applicationInfo.metaData;
+        check("lite".equals(metadata.getString("com.rc.updater.edition")));
+        check("universal".equals(metadata.getString("com.rc.updater.abi")));
+        check(Updater.installed(c).contains(app.versionName));
+        check(Updater.installed(c).contains(c.getString(R.string.universal_edition)));
+        for (String text : new String[]{"LICENSE", "NOTICE"}) {
+            try (InputStream asset = c.getAssets().open("rc-updater/" + text)) {
+                check(asset.read() != -1);
+            }
         }
     }
 
@@ -240,10 +261,14 @@ public final class DeviceChecks extends Instrumentation {
         check(c.getString(R.string.default_space).equals(locale.equals(Locale.TAIWAN) ? "預設工作區" :
                 locale.equals(Locale.US) ? "Default" : "默认工作区"));
         FrameLayout root = new FrameLayout(c);
-        for (int layout : new int[]{R.layout.main, R.layout.sync, R.layout.gallery, R.layout.editor}) {
+        for (int layout : new int[]{R.layout.main, R.layout.sync, R.layout.gallery, R.layout.editor, R.layout.updates}) {
             View v = LayoutInflater.from(c).inflate(layout, root, false);
             place(v, Ui.dp(c, 320), Ui.dp(c, 560));
             if (layout == R.layout.main) check(v.findViewById(R.id.add).getHeight() > 0);
+            if (layout == R.layout.updates) {
+                check(v.findViewById(R.id.check_updates).getHeight() >= Ui.dp(c, 48));
+                check(v.findViewById(R.id.weekly).getWidth() > 0);
+            }
         }
         for (Widgets.Kind kind : Widgets.Kind.values()) {
             for (boolean narrow : new boolean[]{true, false}) {

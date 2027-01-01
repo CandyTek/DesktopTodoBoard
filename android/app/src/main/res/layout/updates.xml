@@ -1,0 +1,51 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="16dp">
+    <include layout="@layout/toolbar" />
+    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingBottom="24dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/hero" android:padding="18dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical">
+                    <ImageView android:layout_width="50dp" android:layout_height="50dp"
+                        android:src="@drawable/app_icon" android:contentDescription="@null" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:orientation="vertical" android:layout_marginStart="14dp">
+                        <TextView style="@style/Title" android:text="@string/app_name" android:textColor="@color/white" />
+                        <TextView android:id="@+id/installed" style="@style/Hint" android:layout_marginTop="3dp"
+                            android:textColor="@color/mint" />
+                    </LinearLayout>
+                </LinearLayout>
+                <TextView android:id="@+id/check_updates" style="@style/Action" android:layout_width="match_parent"
+                    android:layout_marginTop="18dp" android:text="@string/check_updates"
+                    android:backgroundTint="@color/mint" android:textColor="@color/pine" />
+                <TextView android:id="@+id/last_check" style="@style/Hint" android:layout_gravity="center_horizontal"
+                    android:textColor="@color/white" android:layout_marginTop="10dp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/card" android:layout_marginTop="14dp"
+                android:padding="16dp">
+                <TextView style="@style/Label" android:text="@string/check_frequency" android:textStyle="bold" />
+                <RadioGroup android:id="@+id/frequency" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="horizontal"
+                    android:layout_marginTop="12dp" android:background="@drawable/field" android:padding="4dp">
+                    <RadioButton android:id="@+id/manual" style="@style/Frequency" android:text="@string/check_manual" />
+                    <RadioButton android:id="@+id/daily" style="@style/Frequency" android:text="@string/check_daily" />
+                    <RadioButton android:id="@+id/weekly" style="@style/Frequency" android:text="@string/check_weekly" />
+                </RadioGroup>
+                <TextView style="@style/Hint" android:text="@string/check_explain" android:layout_marginTop="10dp" />
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/subtle"
+                    android:layout_marginTop="16dp" android:layout_marginBottom="4dp" />
+                <Switch android:id="@+id/preview_updates" style="@style/UpdateToggle" android:text="@string/check_preview" />
+                <Switch android:id="@+id/fallback_updates" style="@style/UpdateToggle" android:text="@string/check_fallback" />
+                <TextView style="@style/Hint" android:text="@string/fallback_explain" />
+            </LinearLayout>
+            <TextView android:id="@+id/releases" style="@style/Secondary" android:layout_width="match_parent"
+                android:layout_marginTop="14dp" android:text="@string/release_page" />
+            <TextView style="@style/Hint" android:layout_gravity="center_horizontal"
+                android:layout_margin="12dp" android:gravity="center" android:text="@string/update_provider" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -7,9 +7,12 @@ android {
         applicationId 'com.candytek.todoboard'
         minSdk 26
         targetSdk 35
-        versionCode 10200
-        versionName '1.2.0'
+        versionCode 10201
+        versionName '1.2.1'
         testInstrumentationRunner 'com.candytek.todoboard.DeviceChecks'
+    }
+    buildFeatures {
+        buildConfig true
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
@@ -22,12 +25,21 @@ android {
     }
 }
 
-// All runtime classes come from the Android SDK or this project.
+dependencies {
+    implementation project(':updater')
+}
+
+// Only framework APIs and the pinned Java updater are allowed in the APK.
 tasks.register('checkPlatformOnly') {
     doLast {
         ['debugRuntimeClasspath', 'releaseRuntimeClasspath'].each { classpath ->
-            if (!configurations[classpath].files.empty) {
-                throw new GradleException("Unexpected runtime dependencies in " + classpath)
+            def classes = configurations[classpath].incoming.artifactView {
+                attributes.attribute(org.gradle.api.attributes.Attribute.of('artifactType', String), 'android-classes-jar')
+            }
+            def ids = classes.artifacts.artifacts.collect { it.id.componentIdentifier }
+            if (ids.size() != 1 || !(ids[0] instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier)
+                    || ids[0].projectPath != ':updater') {
+                throw new GradleException("Expected only :updater in $classpath, found $ids")
             }
         }
     }

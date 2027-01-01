@@ -12,6 +12,12 @@ Windows 双击 `DesktopTodoBoard.exe` 启动。面板默认位于普通窗口下
 
 ## Android 手机与平板
 
+[下载 Android 通用 APK](https://github.com/CandyTek/DesktopTodoBoard/releases/latest/download/desktoptodoboard.apk) · [全部版本](https://github.com/CandyTek/DesktopTodoBoard/releases)
+
+打开「… → 应用更新 → 检查更新」查看新版本。默认仅手动检查，也可选择在启动时每天或每周检查一次。预发布版本和备用更新清单各有独立开关，默认关闭。GitHub 接口受限时，可开启备用清单读取最新正式版附带的 `updates.json`。
+
+点下载后，RC Android Updater 会校验文件大小、SHA-256、包名、版本和签名。首次安装更新时，按系统提示允许「桌面待办」安装应用，再确认安装。更新检查不会发送清单或 WebDAV 账户。
+
 Android 8.0 及以上可用。手机点顶部工作区名称切换清单，宽屏设备左侧直接显示工作区。点文字编辑，勾选圆圈切换完成状态，长按文字可在同一分区内拖动排序。任务旁的「…」可以置顶、移到其他工作区、调整顺序或删除。右上角的「…」可管理工作区、恢复回收站任务、导入或导出 JSON 备份。
 
 <p>
@@ -125,7 +131,7 @@ if (HWND board = FindWindowW(L"DesktopTodoBoard.Main", nullptr)) {
 - **语言 / Language** 可选跟随系统、简体中文、繁體中文或 English，切换后立即生效。默认跟随 Windows 显示语言，非中文系统使用英文。待办内容保持原样。
 - **关于** 查看应用信息和开源许可。「前往官网 (GitHub)」会用默认浏览器打开 [DesktopTodoBoard 项目页](https://github.com/CandyTek/DesktopTodoBoard)。
 
-## 软件更新
+## Windows 软件更新
 
 右键面板或托盘图标，选择「检查更新…」立即检查。通过「更新频次」可选「每周一次」（默认）、「每天一次」或「仅手动」。自动检查在启动约 20 秒后按需进行，长时间运行时也会检查。每次检查后分别间隔 7 天或 24 小时。仅手动模式下不会自动联网检查。
 
@@ -190,17 +196,22 @@ Windows 保存时先写临时文件，再替换原文件。检测到外部修改
 使用 JDK 17 或 21 和 Android SDK Platform 35。可在 Android Studio 打开 `android`，也可在仓库根目录运行以下命令。将 `SERIAL` 替换成 `adb devices` 中指定测试机的序列号。
 
 ```powershell
-.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly
+git submodule update --init github-rc-updater-android
+.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly :updater:testDebugUnitTest
 adb -s SERIAL install -r android\app\build\outputs\apk\debug\app-debug.apk
 adb -s SERIAL install -t -r android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
 adb -s SERIAL shell am instrument -w com.candytek.todoboard.test/com.candytek.todoboard.DeviceChecks
 ```
 
-应用使用 Java 11、XML 和 Android 平台 API，未引入 Support、AndroidX 或其他运行时库。`checkPlatformOnly` 检查调试版和正式版运行时依赖。真机测试使用内存 WebDAV 与示例数据。正式发布请使用 `:app:assembleRelease` 再用自己的密钥签名。升级已安装的 APK 时应使用相同签名，卸载会清除本地清单和桌面控件。
+应用使用 Java 11、XML 和 Android 平台 API。`checkPlatformOnly` 只允许仓库固定版本的原生 Java 更新模块，调试版和正式版均不加载 Support 或 AndroidX。测试使用内存 WebDAV 和示例数据。使用同一证书才能正常覆盖升级，卸载会清除本地清单和桌面控件。
 
-Windows 上也可以设置 `JAVA_HOME` 和 `ANDROID_HOME`，安装 SDK Build Tools 35.0.0 后在 PowerShell 7 中运行 `.\android\package-release.ps1`。脚本核对 [Gradle 官方校验值](https://gradle.org/release-checksums/)，构建、检查、签名并在 `dist` 写入 APK 和校验文件。第一次构建会在 `%LOCALAPPDATA%\DesktopTodoBoardSigning\` 创建签名密钥和当前 Windows 用户的 DPAPI 加密密码。妥善备份密钥和相应密码，单独复制 DPAPI 文件到另一账号无法解密。不要上传签名材料。依赖已缓存时可加 `-Offline`。
+在 Windows 设置 `JAVA_HOME`、`ANDROID_HOME`，安装 SDK Build Tools 35.0.0 后，在 PowerShell 7 运行 `.\android\package-release.ps1 -KeyStore <密钥库路径>`。签名工具会提示输入密码。自动构建可通过进程环境变量 `DTB_ANDROID_KEYSTORE` 和 `DTB_ANDROID_SIGNING` 传入路径与口令。多密钥文件可用 `-KeyAlias` 选择别名。脚本核对 Gradle 包装器、测试、清单元数据和发布证书，在 `dist/v版本号` 写入 `desktoptodoboard.apk`、其 SHA-256 文件和 `updates.json`。依赖已缓存时可用 `-Offline`。自行发行时需用 `-CertificateSha256` 指定自己的证书指纹，并修改更新仓库。请勿提交签名材料。
+
+**双端发布**　保持 CMake 版本和 Android 的 `versionName` 一致，每次递增 `versionCode`。将上述三个文件和同一标签的 Windows ZIP、校验文件放在同一份 GitHub Release 中。保留 APK 文件名和大小写，以便两端分别识别自己的更新。打包 Windows 时使用全新的 CMake 安装目录，避免混入旧版本和本机数据。
 
 ## 手动发布 Windows 版本
+
+以下工作流只生成 Windows 文件。双端联合发布时请按上节操作，以免最新版本缺少 APK 和备用更新清单。
 
 打开 [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml)，点击 **Run workflow**，保留 `main` 分支，再点击 **Run workflow** 确认。
 
@@ -212,6 +223,7 @@ DesktopTodoBoard 沿用 MIT 许可。面板获得焦点时按 F1，或右键面�
 
 - 基于 [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) 改造，保留 MIT 许可，见 [LICENSE](LICENSE)。将多便签窗口改为单清单，并重写绘制、输入、排序和持久化。
 - 桌面归属与置底逻辑参考 [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp)，见 [LICENSE-DeskNote](LICENSE-DeskNote)。桌面模式下用 Progman 作为窗口所有者，限制 Z 顺序。Explorer 重建时尝试重新挂接。第三方桌面外壳或拒绝最小化的窗口可能遮挡面板。
-- 更新功能使用 [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater)。发行包中的 `LICENSE-Autoupdater` 包含其 MIT 许可。
+- Android 更新使用 [CandyTek/github-rc-updater-android](https://github.com/CandyTek/github-rc-updater-android)，APK 的 `assets/rc-updater/` 包含 Apache 2.0 许可和 NOTICE。
+- Windows 更新使用 [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater)。发行包中的 `LICENSE-Autoupdater` 包含其 MIT 许可。
 - Windows 的 JSON 读写使用 [nlohmann/json](https://github.com/nlohmann/json)，发行包内的 `LICENSE-json` 收录其 MIT 许可。
 - C++17、Win32、GDI+ 和原生 EDIT 输入框，静态链接 MSVC 运行库。逐像素透明绘制，空闲时阻塞等待消息。计时器用于重试挂接桌面、长列表拖动滚动、贴边感应与动画、同步和定时检查更新。

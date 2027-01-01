@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_updates">应用更新</string>
+    <string name="universal_edition">通用版</string>
+    <string name="check_updates">检查更新</string>
+    <string name="never_checked">尚未检查更新</string>
+    <string name="last_checked">上次检查  %1$s</string>
+    <string name="check_frequency">启动时检查</string>
+    <string name="check_manual">仅手动</string>
+    <string name="check_daily">每天</string>
+    <string name="check_weekly">每周</string>
+    <string name="check_explain">自动检查只查询 GitHub 上的版本信息，下载和安装都需要你确认。</string>
+    <string name="check_preview">包含预发布版本</string>
+    <string name="check_fallback">使用备用更新清单</string>
+    <string name="fallback_explain">GitHub 接口不可用时，改读最新正式版附带的更新清单。</string>
+    <string name="release_page">在 GitHub 查看版本记录</string>
+    <string name="update_provider">由 RC Android Updater 提供更新服务</string>
+    <string name="no_browser">未找到可用的浏览器</string>
+</resources>

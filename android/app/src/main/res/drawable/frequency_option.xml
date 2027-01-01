@@ -1,0 +1,11 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/button" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item android:state_pressed="true" android:drawable="@drawable/secondary" />
+    <item android:state_focused="true" android:drawable="@drawable/secondary" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

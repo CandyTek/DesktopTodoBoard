@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-set(board_version "1.2.0")
+set(board_version "1.2.1")
 if(NOT "$ENV{DESKTOP_TODO_VERSION}" STREQUAL "")
     set(board_version "$ENV{DESKTOP_TODO_VERSION}")
 endif()

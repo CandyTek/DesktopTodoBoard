@@ -6,4 +6,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'DesktopTodoBoard'
-include ':app'
+include ':app', ':updater'
+project(':updater').projectDir = file('../github-rc-updater-android/updater')
+if (!project(':updater').buildFile.isFile()) {
+    throw new GradleException('Run git submodule update --init github-rc-updater-android in the repository root.')
+}

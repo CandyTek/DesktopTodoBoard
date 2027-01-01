@@ -24,6 +24,8 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.rc.updater.Updater;
+
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -93,8 +95,10 @@ public final class MainActivity extends Activity implements Repository.Listener 
             if (repo.account() == null) openSync();
             else repo.sync(true, retry -> Toast.makeText(this, repo.status(), Toast.LENGTH_LONG).show());
         });
-        if (saved == null) selectIntent(getIntent());
-        else if (saved.getBoolean("search")) search(true);
+        if (saved == null) {
+            selectIntent(getIntent());
+            Updater.auto(this);
+        } else if (saved.getBoolean("search")) search(true);
     }
 
     private void selectIntent(Intent intent) {
@@ -224,6 +228,7 @@ public final class MainActivity extends Activity implements Repository.Listener 
                     .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain",
                             "application/octet-stream"}).addCategory(Intent.CATEGORY_OPENABLE), IMPORT));
         }
+        add(popup, R.string.app_updates, () -> startActivity(new Intent(this, UpdateSettingsActivity.class)));
         popup.show();
     }
 

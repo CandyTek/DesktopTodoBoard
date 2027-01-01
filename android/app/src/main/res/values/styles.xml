@@ -58,6 +58,22 @@
         <item name="android:background">@drawable/secondary</item>
         <item name="android:textColor">@color/accent</item>
     </style>
+    <style name="Frequency" parent="Label">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:button">@null</item>
+        <item name="android:background">@drawable/frequency_option</item>
+        <item name="android:textColor">@color/frequency_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="UpdateToggle" parent="Label">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:switchPadding">12dp</item>
+    </style>
     <style name="Field" parent="Label">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">52dp</item>

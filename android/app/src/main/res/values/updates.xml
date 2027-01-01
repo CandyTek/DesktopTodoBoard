@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_updates">App updates</string>
+    <string name="universal_edition">Universal</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="never_checked">No checks yet</string>
+    <string name="last_checked">Last checked %1$s</string>
+    <string name="check_frequency">Check on launch</string>
+    <string name="check_manual">Manual</string>
+    <string name="check_daily">Daily</string>
+    <string name="check_weekly">Weekly</string>
+    <string name="check_explain">Automatic checks only look up releases on GitHub. You choose when to download and install.</string>
+    <string name="check_preview">Include pre-releases</string>
+    <string name="check_fallback">Use backup update index</string>
+    <string name="fallback_explain">If the GitHub API is unavailable, check the index attached to the latest stable release.</string>
+    <string name="release_page">Release notes on GitHub</string>
+    <string name="update_provider">Powered by RC Android Updater</string>
+    <string name="no_browser">No browser available</string>
+</resources>

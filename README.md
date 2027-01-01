@@ -12,6 +12,12 @@ Download the archive ending in `-windows-x64.zip` from [GitHub Releases](https:/
 
 ## Android phones and tablets
 
+[Download the universal Android APK](https://github.com/CandyTek/DesktopTodoBoard/releases/latest/download/desktoptodoboard.apk) · [All releases](https://github.com/CandyTek/DesktopTodoBoard/releases)
+
+Open **⋯ → App updates → Check for updates**. Checks are manual by default. You can enable daily or weekly checks on launch. Pre-releases and the backup index are separate opt-ins. If the GitHub API is unavailable, the backup option reads `updates.json` from the latest stable release.
+
+When you choose to download an update, RC Android Updater verifies the size, SHA-256, package, version and signing certificate. Allow installations from Todo Board if Android prompts you, then confirm the installation. Update checks never send tasks or WebDAV credentials.
+
 Use Android 8.0 or later. Tap the workspace name to switch lists, or use the sidebar on a wide screen. Tap text to edit it, check a circle to mark a task complete, or long press the text to drag a task within its section. The menu on each row includes pinning, reordering, moving between workspaces and deletion. The top-right menu manages workspaces, restores deleted tasks, and imports and exports JSON backups.
 
 <p>
@@ -125,7 +131,7 @@ Right-click the panel or tray icon, or click **…** at the top right of the pan
 - **Language / 语言** offers **Use system language**, **简体中文**, **繁體中文**, and **English**. Changes take effect immediately and leave task text unchanged. By default, the app follows the Windows display language and uses English on systems with a non-Chinese display language.
 - **About** shows app information and open-source licenses. **Project website (GitHub)** opens the [DesktopTodoBoard project page](https://github.com/CandyTek/DesktopTodoBoard) in your default browser.
 
-## Updates
+## Windows updates
 
 Right-click the panel or tray icon and choose **Check for updates…**. Under **Update frequency**, choose **Weekly** (default), **Daily**, or **Manual only**. The first automatic check runs about 20 seconds after launch if due. Checks continue while the app stays open, seven days or 24 hours after the last check. Manual mode disables automatic network checks.
 
@@ -192,17 +198,22 @@ On first configuration CMake downloads and verifies pinned copies of the updater
 Use JDK 17 or 21 and Android SDK Platform 35. Open `android` in Android Studio or run the following in the repository root. Replace `SERIAL` with the target device from `adb devices`.
 
 ```powershell
-.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly
+git submodule update --init github-rc-updater-android
+.\android\gradlew.bat -p android :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:checkPlatformOnly :updater:testDebugUnitTest
 adb -s SERIAL install -r android\app\build\outputs\apk\debug\app-debug.apk
 adb -s SERIAL install -t -r android\app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
 adb -s SERIAL shell am instrument -w com.candytek.todoboard.test/com.candytek.todoboard.DeviceChecks
 ```
 
-The app uses Java 11, XML and Android platform APIs. `checkPlatformOnly` verifies that debug and release have no runtime dependencies, including Support and AndroidX. The instrumentation checks use sample data and an in-memory WebDAV server. Build an unsigned release with `:app:assembleRelease` and sign it with your own key. Keep the same key for upgrades. Uninstalling clears local tasks and widgets.
+The app uses Java 11, XML and Android platform APIs. `checkPlatformOnly` allows just the pinned native Java updater in both build variants. Neither Support nor AndroidX is loaded. Instrumentation uses sample data and an in-memory WebDAV server. Keep the signing certificate for upgrades. Uninstalling clears local tasks and widgets.
 
-On Windows, set `JAVA_HOME` and `ANDROID_HOME`, install SDK Build Tools 35.0.0 and run `.\android\package-release.ps1` in PowerShell 7. The script checks the [Gradle checksums](https://gradle.org/release-checksums/), builds, lints, signs and verifies a release APK, then writes it to `dist` with its checksum. On first use it creates a signing key and a DPAPI-protected password in `%LOCALAPPDATA%\DesktopTodoBoardSigning\`. Securely back up the key and its password. The DPAPI file is tied to the current Windows user. Keep signing materials private. Use `-Offline` with a populated dependency cache.
+On Windows, set `JAVA_HOME` and `ANDROID_HOME`, install SDK Build Tools 35.0.0, and run `.\android\package-release.ps1 -KeyStore <path>` in PowerShell 7. The signer prompts for the password. Automated builds can supply `DTB_ANDROID_KEYSTORE` and `DTB_ANDROID_SIGNING` in the process environment. Use `-KeyAlias` to choose among multiple keys. The script checks the Gradle wrapper, tests, manifest metadata and signing certificate, then writes `desktoptodoboard.apk`, its SHA-256 file and `updates.json` to `dist/vVERSION`. Use `-Offline` with a populated dependency cache. For a separate distribution, specify your own certificate fingerprint with `-CertificateSha256` and change the update repository. Keep signing material private.
+
+**Publishing both platforms** involves matching the CMake version and Android `versionName` and incrementing `versionCode`. Attach those three files and the matching Windows ZIP and checksum to the same tagged GitHub release. Keep the exact APK filename and case. Use a fresh CMake install directory for the ZIP to exclude previous builds and local data.
 
 ## Publishing a Windows release manually
+
+This workflow only produces Windows assets. For a combined release, use the steps above so the latest release includes the APK and backup index.
 
 Open [Actions → 发布 Windows 版本](https://github.com/CandyTek/DesktopTodoBoard/actions/workflows/windows-release.yml), click **Run workflow**, leave `main` selected, and click **Run workflow** again to confirm.
 
@@ -214,6 +225,7 @@ DesktopTodoBoard retains the MIT license. Press F1 while the panel has focus, or
 
 - DesktopTodoBoard is based on [JasperZhang320/LightSticker](https://github.com/JasperZhang320/LightSticker/tree/1b6b7208ef8478366ea6e08d1baca212504d2b14) and retains its [MIT license](LICENSE). A single task list replaces the multiple sticky note windows. Rendering, input handling, reordering, and storage have been rewritten.
 - Desktop window ownership and positioning draw on [yophon/DeskNote](https://github.com/yophon/desknote/blob/647a4730e6b30117e9f73bb4dc4e14e0a2e33332/src/win/window_win.cpp). See [LICENSE-DeskNote](LICENSE-DeskNote). In desktop mode the panel uses Progman as its owner and restricts its position in the Z order. It tries to reattach when Explorer restarts. Third-party desktop shells or windows that refuse to minimize may cover the panel.
-- Updates use [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater). Its MIT license is included as `LICENSE-Autoupdater` in the release archive.
+- Android updates use [CandyTek/github-rc-updater-android](https://github.com/CandyTek/github-rc-updater-android). The APK includes the Apache 2.0 license and NOTICE in `assets/rc-updater/`.
+- Windows updates use [CandyTek/github-releases-autoupdater](https://github.com/CandyTek/github-releases-autoupdater). Its MIT license is included as `LICENSE-Autoupdater` in the release archive.
 - Windows JSON support uses [nlohmann/json](https://github.com/nlohmann/json). The release archive includes its MIT license as `LICENSE-json`.
 - The Windows app uses C++17, Win32, GDI+, and native EDIT controls. It links the MSVC runtime statically, renders with per-pixel transparency, and waits for messages while idle. Timers handle retries after failed desktop attachment, scrolling during a drag, edge detection and animation, sync and scheduled update checks.
